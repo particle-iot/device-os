@@ -22,6 +22,7 @@ LOG_SOURCE_CATEGORY("ncp.client");
 #include "quectel_ncp_client.h"
 
 #include "esim_profiles.h"
+#include "csim_response.h"
 
 #include "at_command.h"
 #include "at_response.h"
@@ -222,6 +223,7 @@ int QuectelNcpClient::init(const NcpClientConfig& conf) {
     ready_ = false;
     sleepUrcsDisabled_ = false;
     connectRequested_ = false;
+    idleRequested_ = false;
     apduRaisedCfun_ = false;
     registrationTimeout_ = REGISTRATION_TIMEOUT;
     const unsigned retainedStage = cellularBackoffRetainedStage();
@@ -464,6 +466,7 @@ int QuectelNcpClient::configModemPowerState(ModemPowerReason reason) {
     apduChannel_ = 0;
     simSettleUntil_ = 0;
     apduRaisedCfun_ = false;
+    idleRequested_ = false;
 
     return SYSTEM_ERROR_NONE;
 }
@@ -666,6 +669,38 @@ int QuectelNcpClient::connect(const CellularNetworkConfig& conf) {
     return SYSTEM_ERROR_NONE;
 }
 
+int QuectelNcpClient::requestIdle(bool idle) {
+    const NcpClientLock lock(this);
+    CHECK_TRUE(ncpState_ == NcpState::ON, SYSTEM_ERROR_INVALID_STATE);
+    if (idle) {
+        if (idleRequested_) {
+            return SYSTEM_ERROR_NONE;
+        }
+        if (connState_ == NcpConnectionState::IDLE || connState_ == NcpConnectionState::BACKOFF) {
+            return SYSTEM_ERROR_NONE;
+        }
+        CHECK(checkParser());
+        // Radio off, SIM powered: the eUICC stays reachable for APDUs
+        const int r = CHECK_PARSER(setModuleFunctionality(CellularFunctionality::AIRPLANE, true /* check */));
+        CHECK_TRUE(r == AtResponse::OK, SYSTEM_ERROR_UNKNOWN);
+        idleRequested_ = true;
+        resetRegistrationState();
+        LOG(INFO, "Entering IDLE on request");
+        connectionState(NcpConnectionState::IDLE);
+        return SYSTEM_ERROR_NONE;
+    }
+    if (!idleRequested_) {
+        return SYSTEM_ERROR_NONE;
+    }
+    idleRequested_ = false;
+    if (connState_ == NcpConnectionState::IDLE) {
+        LOG(INFO, "Leaving IDLE on request");
+        resetRegistrationState();
+        connectionState(NcpConnectionState::DISCONNECTED);
+    }
+    return SYSTEM_ERROR_NONE;
+}
+
 int QuectelNcpClient::getIccidImpl(char* buf, size_t size) {
     auto resp = parser_.sendCommand(QUECTEL_CCID_TIMEOUT, "AT+CCID");
     char iccid[32] = {};
@@ -703,10 +738,19 @@ int QuectelNcpClient::esimHasUsableProfile(char* iccid, size_t iccidSize, bool d
 }
 
 int QuectelNcpClient::esimCheckProfiles() {
-    // Keep the card powered across both the probe and the ICCID read below. The probe closes its
-    // own channel when it is done, and that would otherwise drop us back to CFUN 0, where AT+CCID
-    // can't reach the card at all and esimSyncSimIccid() would power cycle it for nothing. We leave
-    // the radio raised on the way out either way, since both outcomes below want it at 4 or higher.
+    if (idleRequested_) {
+        // Held in IDLE by the app, see requestIdle()
+        return SYSTEM_ERROR_NONE;
+    }
+    if (apduChannel_ > 0) {
+        // The app is in the middle of an APDU session, e.g. a profile download. Selecting ISD-R on
+        // another channel to list the profiles makes the eUICC drop that session, after which the
+        // download fails with 6982. Any change to the enabled profile goes through a refresh that
+        // closes the app's channel, so the next check will see it.
+        LOG(INFO, "APDU channel %d is open, not checking eSIM profiles", apduChannel_);
+        return SYSTEM_ERROR_NONE;
+    }
+    // Keep the SIM powered across both the probe and the ICCID read below
     apduRaiseFunctionality();
     apduCfunHold_ = true;
     SCOPE_GUARD({
@@ -1758,8 +1802,13 @@ int QuectelNcpClient::initReady(ModemState state) {
 
     // Make sure at least some of the APDU channels are closed and available for application or
     // system use. Channel 1 appears to be always open at this point as if the modem itself uses
-    // it, so let's leave it as is just in case
+    // it, so let's leave it as is just in case. Also don't close the apduChannel_ the app is
+    // using: this also runs when the NCP recovers from an error without being powered off,
+    // and the app's session survives that.
     for (int i = 2; i <= 3; ++i) {
+        if (i == apduChannel_) {
+            continue;
+        }
         closeApduChannel(i);
     }
 
@@ -2575,37 +2624,17 @@ int QuectelNcpClient::sendApduImpl(const char* cmdBuf, size_t cmdSize, char* res
         apduWaitForSettle();
     }
 
-    auto cmd = parser_.command();
-    cmd.timeout(timeout);
-
-    // Build the whole command up front and send it in one write. Separate writes go out as separate
-    // mux frames and the modem sometimes drops the echo of the first one, which leaves the parser
-    // hunting for a match that can no longer come until the command times out.
     char strBuf[APDU_BUFFER_SIZE * 2 + 20]; // Add some room for AT command framing
-    int n = std::snprintf(strBuf, sizeof(strBuf), "AT+CSIM=%d,\"", (int)(cmdSize * 2));
-    n += toHex(cmdBuf, cmdSize, strBuf + n, sizeof(strBuf) - n);
-    strBuf[n++] = '"';
-    strBuf[n] = '\0';
-    cmd.print(strBuf);
-
-    auto resp = cmd.send();
-    // Not using AtResponse::scanf() as it may allocate memory dynamically
-    CHECK_PARSER(resp.readLine(strBuf, sizeof(strBuf)));
-    CHECK_PARSER_OK(resp.readResult());
-
-    int respHexSize = 0;
-    int r = std::sscanf(strBuf, "+CSIM: %d", &respHexSize);
-    if (r != 1) {
-        return SYSTEM_ERROR_BAD_DATA;
-    }
-    auto respHex = std::strchr(strBuf, '"');
-    if (!respHex) {
-        return SYSTEM_ERROR_BAD_DATA;
-    }
-    ++respHex;
-    auto s = std::strchr(respHex, '"');
-    if (!s || s - respHex != respHexSize) {
-        return SYSTEM_ERROR_BAD_DATA;
+    const char* respHex = nullptr;
+    size_t respHexSize = 0;
+    // A timeout sets parserError_, and the next APDU resynchronizes with a plain AT in checkParser()
+    // before it's sent, so a late response to this command can't be taken for the next command.
+    int r = sendCsimCommand(parser_, cmdBuf, cmdSize, timeout, strBuf, sizeof(strBuf), &respHex, &respHexSize);
+    if (r < 0) {
+        if (r != SYSTEM_ERROR_AT_NOT_OK && r != SYSTEM_ERROR_BAD_DATA && r != SYSTEM_ERROR_TOO_LARGE) {
+            parserError(r);
+        }
+        return r;
     }
 
     if (openChannel || closeChannel) {
@@ -2857,6 +2886,12 @@ void QuectelNcpClient::checkRegistrationState() {
 
 int QuectelNcpClient::interveneRegistration() {
     CHECK_TRUE(connState_ == NcpConnectionState::CONNECTING, SYSTEM_ERROR_NONE);
+    if (apduChannel_ > 0) {
+        // The interventions below reset the RF, which powers the SIM down and takes the app's
+        // APDU session with it, e.g. a profile download. They wait for the channel to close; the
+        // sticky state keeps its duration, so they run as soon as it does.
+        return 0;
+    }
 
     if (netConf_.netProv() == CellularNetworkProvider::TWILIO && millis() - regStartTime_ <= REGISTRATION_TWILIO_HOLDOFF_TIMEOUT) {
         return 0;
@@ -3026,6 +3061,10 @@ int QuectelNcpClient::processEventsImpl() {
         // Nothing below may run while in BACKOFF
         const system_tick_t now = millis();
         if (!backoff_.inCooldown(now)) {
+            if (apduChannel_ > 0) {
+                // Starting the next window power cycles the modem, see registrationFailed()
+                return SYSTEM_ERROR_NONE;
+            }
             LOG(INFO, "Registration backoff over, starting stage %u",
                     backoff_.stage());
             // Power cycle to start the next window, which also leaves BACKOFF
@@ -3086,6 +3125,13 @@ int QuectelNcpClient::processEventsImpl() {
     CHECK_PARSER(parser_.execCommand("AT+QENG=\"servingcell\""));
 
     if (connState_ == NcpConnectionState::CONNECTING && millis() - regStartTime_ >= registrationTimeout_) {
+        if (apduChannel_ > 0) {
+            // Both a backoff and a power cycle take the SIM down with the app's APDU session, e.g.
+            // a profile download in progress. Leave it to the next check once the channel is
+            // closed, which the inactivity timer guarantees within a few minutes.
+            LOG(TRACE, "Registration timed out, waiting for APDU channel %d to close", apduChannel_);
+            return SYSTEM_ERROR_NONE;
+        }
         registrationFailed();
         return SYSTEM_ERROR_TIMEOUT;
     }

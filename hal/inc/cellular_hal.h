@@ -336,6 +336,18 @@ int cellular_send_apdu(const char* cmd, size_t cmd_size, char* resp, size_t* res
  * @return 1 if idle, 0 if not, otherwise an error code defined by `system_error_t`.
  */
 int cellular_is_idle(void* reserved);
+
+/**
+ * Hold the modem in the idle state, radio off with the SIM powered and no registration, or release
+ * it. Meant for loading a profile into the eUICC: a modem that searches or registers at the same
+ * time has been seen to stall the APDUs for good. Any data connection over cellular goes down while
+ * idle. Does nothing if the modem is idle or in a registration backoff already.
+ *
+ * @param idle 1 to enter the idle state, 0 to leave it.
+ * @param reserved Reserved argument. Must be set to `NULL`.
+ * @return 0 on success, otherwise an error code defined by `system_error_t`.
+ */
+int cellular_request_idle(int idle, void* reserved);
 #endif // !defined(PARTICLE_USER_MODULE) || defined(PARTICLE_USE_UNSTABLE_API)
 
 #ifdef __cplusplus

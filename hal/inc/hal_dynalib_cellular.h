@@ -89,6 +89,7 @@ DYNALIB_FN(41, hal_cellular, cellular_is_idle, int(void*)) // UNSTABLE
 DYNALIB_FN(42, hal_cellular, cellular_registration_backoff_state, cellular_result_t(cellular_backoff_state_t*, void*))
 DYNALIB_FN(43, hal_cellular, cellular_registration_backoff_reset, cellular_result_t(void*))
 DYNALIB_FN(44, hal_cellular, cellular_registration_backoff_set_schedule, cellular_result_t(const cellular_backoff_schedule_t*, void*))
+DYNALIB_FN(45, hal_cellular, cellular_request_idle, int(int, void*)) // UNSTABLE
 
 DYNALIB_END(hal_cellular)
 
