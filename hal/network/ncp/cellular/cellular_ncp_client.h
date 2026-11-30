@@ -25,6 +25,7 @@
 #include "cellular_registration_backoff.h"
 #include "timer_hal.h"
 #include "underlying_type.h"
+#include "system_error.h"
 #include <cstring>
 #endif // PLATFORM_ID != PLATFORM_GCC
 
@@ -221,6 +222,21 @@ public:
      * @return 0 on success, otherwise an error code defined by `system_error_t`.
      */
     virtual int sendApdu(const char* cmd, size_t cmdSize, char* resp, size_t& respSize, bool autoClose = false) = 0;
+
+    virtual bool isApduChannelOpen() const {
+        return false;
+    }
+
+    /**
+     * Ask the modem to stop using the network for a while (radio off, SIM powered, no registration),
+     * e.g. while a profile is loaded into the eUICC, which a modem busy registering can stall.
+     *
+     * @param idle `true` to enter the idle state, `false` to leave it and register again.
+     * @return 0 on success, otherwise an error code defined by `system_error_t`.
+     */
+    virtual int requestIdle(bool idle) {
+        return SYSTEM_ERROR_NOT_SUPPORTED;
+    }
 };
 
 inline CellularNcpClientConfig::CellularNcpClientConfig() :
