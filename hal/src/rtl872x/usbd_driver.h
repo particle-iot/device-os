@@ -172,6 +172,8 @@ private:
     volatile uint32_t cancelledInEps_ = 0;
     bool txFifoEmptyIdle_ = false;
     system_tick_t txFifoEmptyStart_ = 0;
+    uint32_t txFifoEmptyCompletions_ = 0;
+    volatile uint32_t inCompletions_ = 0;
     volatile bool txFifoEmptyMasked_ = false;
 };
 

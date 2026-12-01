@@ -90,7 +90,7 @@ const unsigned int RTL_USB_RESET_COUNT_THRESHOLD = 100;
 
 const system_tick_t RTL_USB_EP0_WATCHDOG_TIMEOUT = 3000;
 const unsigned RTL_USB_EP0_STUCK_REPLY_SETUPS = 3;
-const system_tick_t RTL_USB_TX_FIFO_EMPTY_STORM_TIMEOUT = 10;
+const system_tick_t RTL_USB_TX_FIFO_EMPTY_STORM_TIMEOUT = 25;
 
 // Buffer the SDK reads SETUPs into (no header; from the disassembly of the SDK)
 const size_t RTL_USB_PCD_SETUP_BUF_OFFSET = 0x188;
@@ -433,14 +433,13 @@ void RtlUsbDriver::cancelControlTransferOnSetup(void* ptr) {
 }
 
 bool RtlUsbDriver::txFifoEmptyStormCheck() {
-    if (!nonPeriodicTxFifoEmpty() || (USB_INEP(0)->DIEPCTL & USB_OTG_DIEPCTL_EPENA)) {
-        txFifoEmptyIdle_ = false;
-        return false;
-    }
     const system_tick_t now = HAL_Timer_Get_Milli_Seconds();
-    if (!txFifoEmptyIdle_) {
-        txFifoEmptyIdle_ = true;
+    const uint32_t completions = inCompletions_;
+    const bool idle = nonPeriodicTxFifoEmpty() && !(USB_INEP(0)->DIEPCTL & USB_OTG_DIEPCTL_EPENA);
+    if (!idle || !txFifoEmptyIdle_ || completions != txFifoEmptyCompletions_) {
+        txFifoEmptyIdle_ = idle;
         txFifoEmptyStart_ = now;
+        txFifoEmptyCompletions_ = completions;
         return false;
     }
     if (now - txFifoEmptyStart_ < RTL_USB_TX_FIFO_EMPTY_STORM_TIMEOUT) {
@@ -549,6 +548,7 @@ int RtlUsbDriver::flushEndpoint(unsigned ep) {
     std::lock_guard<RtlUsbDriver> lk(*this);
     if (ep & SetupRequest::DIRECTION_DEVICE_TO_HOST) {
         SdkLock sdk(pcd());
+        txFifoEmptyIdle_ = false;
         // The caller abandons its own transfer; report only other endpoints the shared FIFO flush stopped
         const uint32_t self = 1UL << (ep & 0x7f);
         __atomic_fetch_or(&cancelledInEps_, stopInTransfers(self) & ~(self | 1UL), __ATOMIC_SEQ_CST);
@@ -773,6 +773,7 @@ uint8_t RtlUsbDriver::epDataInCb(usb_dev_t* dev, uint8_t ep_num) {
     std::lock_guard<RtlUsbDriver> lk(*self);
 
     self->setDevReference(dev);
+    self->inCompletions_++;
     // NOTE: no way to tell the size of the last transfer
     CHECK_RTL_USB(self->notifyEpTransferDone(SetupRequest::DIRECTION_DEVICE_TO_HOST | ep_num, EndpointEvent::DONE, 0 /* dev->ep_in[ep_num & 0x7f].data_len */));
     return 0;
