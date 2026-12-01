@@ -53,6 +53,7 @@ const size_t KEY_ID_SIZE = 16;
 const auto CANDIDATE_KEY_FILE = "/sys/new_device_key";
 
 int g_resetCount = 0;
+int g_resetMode = -1; // Mode passed to the last system_reset() call
 int g_clearSessionCount = 0;
 
 // Request sent by the device or the "cloud" (particle.cloud.Request)
@@ -180,6 +181,7 @@ public:
     HandlerFixture() :
             coap_(CoapFake::instance()) {
         g_resetCount = 0;
+        g_resetMode = -1;
         g_clearSessionCount = 0;
         ensureDir("/sys");
         ensureDir("/tmp");
@@ -286,6 +288,7 @@ void clearSessionData() {
 
 int system_reset(unsigned mode, unsigned reason, unsigned value, unsigned flags, void* reserved) {
     ++g_resetCount;
+    g_resetMode = mode;
     return 0;
 }
 
@@ -334,6 +337,7 @@ TEST_CASE_METHOD(HandlerFixture, "DeviceKeyChangeRequestHandler changes the devi
         CHECK(completeCount_ == 1);
         CHECK(g_clearSessionCount == 1);
         CHECK(g_resetCount == 1);
+        CHECK(g_resetMode == SYSTEM_RESET_MODE_SAFE); // The new key is validated in safe mode
     }
 
     SECTION("discards the new key if the server rejects the change") {
