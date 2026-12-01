@@ -114,6 +114,11 @@ size_t dirEntryCount(const char* path) {
     return count;
 }
 
+// Emulates what happens to the filesystem on boot
+void simulateReset() {
+    REQUIRE(clearDir("/tmp") == 0);
+}
+
 void resetFilesystem() {
     REQUIRE(rmrf("/sys") == 0);
     REQUIRE(rmrf("/tmp") == 0);
@@ -151,42 +156,70 @@ TEST_CASE("DeviceKeyManager") {
 
     DeviceKeyManager mgr;
 
-    SECTION("getCandidateKey()") {
+    SECTION("takeCandidateKey()") {
         SECTION("fails with SYSTEM_ERROR_CRYPTO_KEY_NOT_FOUND if there's no candidate key") {
             EcpPrivateKey key;
-            CHECK(mgr.getCandidateKey(key) == SYSTEM_ERROR_CRYPTO_KEY_NOT_FOUND);
+            CHECK(mgr.takeCandidateKey(key) == SYSTEM_ERROR_CRYPTO_KEY_NOT_FOUND);
             CHECK(!key.isValid());
+            CHECK(dirEntryCount("/tmp") == 0);
         }
 
         SECTION("loads a candidate key that was saved in another session") {
             auto data = randBytes(121);
             writeFile(CANDIDATE_KEY_FILE, data);
             EcpPrivateKey key;
-            REQUIRE(mgr.getCandidateKey(key) == 0);
+            REQUIRE(mgr.takeCandidateKey(key) == 0);
             CHECK(key.isValid());
             CHECK(key.type() == CryptoKey::Type::PRIVATE);
             CHECK(key.algorithm() == CryptoKey::Algorithm::ECP);
             CHECK(keyData(key) == data);
         }
 
+        SECTION("moves the key to a temporary file") {
+            writeFile(CANDIDATE_KEY_FILE, randBytes(121));
+            EcpPrivateKey key;
+            REQUIRE(mgr.takeCandidateKey(key) == 0);
+            CHECK(!readFile(CANDIDATE_KEY_FILE));
+            CHECK(dirEntryCount("/tmp") == 1);
+        }
+
+        SECTION("can take the key only once") {
+            writeFile(CANDIDATE_KEY_FILE, randBytes(121));
+            EcpPrivateKey key;
+            REQUIRE(mgr.takeCandidateKey(key) == 0);
+            EcpPrivateKey key2;
+            CHECK(mgr.takeCandidateKey(key2) == SYSTEM_ERROR_CRYPTO_KEY_NOT_FOUND);
+        }
+
+        SECTION("doesn't load the key again after a reset") {
+            writeFile(CANDIDATE_KEY_FILE, randBytes(121));
+            EcpPrivateKey key;
+            REQUIRE(mgr.takeCandidateKey(key) == 0);
+            simulateReset();
+            DeviceKeyManager mgr2;
+            CHECK(mgr2.takeCandidateKey(key) == SYSTEM_ERROR_CRYPTO_KEY_NOT_FOUND);
+        }
+
         SECTION("accepts a key of the maximum size") {
             auto data = randBytes(MAX_DEVICE_PRIVATE_KEY_SIZE);
             writeFile(CANDIDATE_KEY_FILE, data);
             EcpPrivateKey key;
-            REQUIRE(mgr.getCandidateKey(key) == 0);
+            REQUIRE(mgr.takeCandidateKey(key) == 0);
             CHECK(keyData(key) == data);
         }
 
         SECTION("fails with SYSTEM_ERROR_BAD_DATA if the key file is empty") {
             writeFile(CANDIDATE_KEY_FILE, "");
             EcpPrivateKey key;
-            CHECK(mgr.getCandidateKey(key) == SYSTEM_ERROR_BAD_DATA);
+            CHECK(mgr.takeCandidateKey(key) == SYSTEM_ERROR_BAD_DATA);
+            CHECK(!readFile(CANDIDATE_KEY_FILE)); // The invalid key is not loaded again
         }
 
         SECTION("fails with SYSTEM_ERROR_TOO_LARGE if the key file is too large") {
             writeFile(CANDIDATE_KEY_FILE, randBytes(MAX_DEVICE_PRIVATE_KEY_SIZE + 1));
             EcpPrivateKey key;
-            CHECK(mgr.getCandidateKey(key) == SYSTEM_ERROR_TOO_LARGE);
+            CHECK(mgr.takeCandidateKey(key) == SYSTEM_ERROR_TOO_LARGE);
+            CHECK(!readFile(CANDIDATE_KEY_FILE));
         }
     }
 
@@ -208,26 +241,27 @@ TEST_CASE("DeviceKeyManager") {
             REQUIRE(mgr.setCandidateKey(makePrivateKey(data)) == 0);
             CHECK(readFile(CANDIDATE_KEY_FILE) == data);
             EcpPrivateKey key;
-            REQUIRE(mgr.getCandidateKey(key) == 0);
+            REQUIRE(mgr.takeCandidateKey(key) == 0);
             CHECK(keyData(key) == data);
         }
 
-        SECTION("makes the key available via getCandidateKey() after the candidate key was cleared") {
+        SECTION("makes the key available via takeCandidateKey() after the candidate key was cleared") {
             REQUIRE(mgr.clearCandidateKey() == 0);
             EcpPrivateKey key;
-            REQUIRE(mgr.getCandidateKey(key) == SYSTEM_ERROR_CRYPTO_KEY_NOT_FOUND);
+            REQUIRE(mgr.takeCandidateKey(key) == SYSTEM_ERROR_CRYPTO_KEY_NOT_FOUND);
             auto data = randBytes(121);
             REQUIRE(mgr.setCandidateKey(makePrivateKey(data)) == 0);
-            REQUIRE(mgr.getCandidateKey(key) == 0);
+            REQUIRE(mgr.takeCandidateKey(key) == 0);
             CHECK(keyData(key) == data);
         }
 
         SECTION("stores the key persistently") {
             auto data = randBytes(121);
             REQUIRE(mgr.setCandidateKey(makePrivateKey(data)) == 0);
-            DeviceKeyManager mgr2; // Simulate a reset
+            simulateReset();
+            DeviceKeyManager mgr2;
             EcpPrivateKey key;
-            REQUIRE(mgr2.getCandidateKey(key) == 0);
+            REQUIRE(mgr2.takeCandidateKey(key) == 0);
             CHECK(keyData(key) == data);
         }
 
@@ -243,13 +277,22 @@ TEST_CASE("DeviceKeyManager") {
             REQUIRE(mgr.clearCandidateKey() == 0);
             CHECK(!readFile(CANDIDATE_KEY_FILE));
             EcpPrivateKey key;
-            CHECK(mgr.getCandidateKey(key) == SYSTEM_ERROR_CRYPTO_KEY_NOT_FOUND);
+            CHECK(mgr.takeCandidateKey(key) == SYSTEM_ERROR_CRYPTO_KEY_NOT_FOUND);
         }
 
         SECTION("removes a candidate key that was saved in another session") {
             writeFile(CANDIDATE_KEY_FILE, randBytes(121));
             REQUIRE(mgr.clearCandidateKey() == 0);
             CHECK(!readFile(CANDIDATE_KEY_FILE));
+        }
+
+        SECTION("removes a staged key") {
+            writeFile(CANDIDATE_KEY_FILE, randBytes(121));
+            EcpPrivateKey key;
+            REQUIRE(mgr.takeCandidateKey(key) == 0);
+            REQUIRE(mgr.clearCandidateKey() == 0);
+            CHECK(dirEntryCount("/tmp") == 0);
+            CHECK(mgr.acceptCandidateKey() == SYSTEM_ERROR_CRYPTO_KEY_NOT_FOUND);
         }
 
         SECTION("succeeds if there's no candidate key") {
@@ -266,25 +309,19 @@ TEST_CASE("DeviceKeyManager") {
             return 0;
         });
 
-        SECTION("writes the candidate key to the DCT and removes it from the filesystem") {
+        SECTION("writes the staged key to the DCT and removes it from the filesystem") {
             auto data = randBytes(121);
             REQUIRE(mgr.setCandidateKey(makePrivateKey(data)) == 0);
+            EcpPrivateKey key;
+            REQUIRE(mgr.takeCandidateKey(key) == 0);
             REQUIRE(mgr.acceptCandidateKey() == 0);
             REQUIRE(dctWrites.size() == 1);
             CHECK(dctWrites[0].first == DCT_ALT_DEVICE_PRIVATE_KEY_OFFSET);
             CHECK(dctWrites[0].second == data);
             CHECK(!readFile(CANDIDATE_KEY_FILE));
-            EcpPrivateKey key;
-            CHECK(mgr.getCandidateKey(key) == SYSTEM_ERROR_CRYPTO_KEY_NOT_FOUND);
-        }
-
-        SECTION("accepts a candidate key that was saved in another session") {
-            auto data = randBytes(121);
-            writeFile(CANDIDATE_KEY_FILE, data);
-            REQUIRE(mgr.acceptCandidateKey() == 0);
-            REQUIRE(dctWrites.size() == 1);
-            CHECK(dctWrites[0].second == data);
-            CHECK(!readFile(CANDIDATE_KEY_FILE));
+            CHECK(dirEntryCount("/tmp") == 0);
+            CHECK(mgr.takeCandidateKey(key) == SYSTEM_ERROR_CRYPTO_KEY_NOT_FOUND);
+            CHECK(mgr.acceptCandidateKey() == SYSTEM_ERROR_CRYPTO_KEY_NOT_FOUND);
         }
 
         SECTION("fails with SYSTEM_ERROR_CRYPTO_KEY_NOT_FOUND if there's no candidate key") {
@@ -292,15 +329,22 @@ TEST_CASE("DeviceKeyManager") {
             CHECK(dctWrites.empty());
         }
 
-        SECTION("keeps the candidate key if writing to the DCT fails") {
+        SECTION("fails with SYSTEM_ERROR_CRYPTO_KEY_NOT_FOUND if the candidate key wasn't taken") {
+            writeFile(CANDIDATE_KEY_FILE, randBytes(121));
+            CHECK(mgr.acceptCandidateKey() == SYSTEM_ERROR_CRYPTO_KEY_NOT_FOUND);
+            CHECK(dctWrites.empty());
+            CHECK(readFile(CANDIDATE_KEY_FILE));
+        }
+
+        SECTION("doesn't load the key again after a reset if writing to the DCT fails") {
             When(Method(dctHal, writeAppData)).AlwaysReturn(-1);
-            auto data = randBytes(121);
-            REQUIRE(mgr.setCandidateKey(makePrivateKey(data)) == 0);
-            CHECK(mgr.acceptCandidateKey() == SYSTEM_ERROR_IO);
-            CHECK(readFile(CANDIDATE_KEY_FILE) == data);
+            REQUIRE(mgr.setCandidateKey(makePrivateKey(randBytes(121))) == 0);
             EcpPrivateKey key;
-            REQUIRE(mgr.getCandidateKey(key) == 0);
-            CHECK(keyData(key) == data);
+            REQUIRE(mgr.takeCandidateKey(key) == 0);
+            CHECK(mgr.acceptCandidateKey() == SYSTEM_ERROR_IO);
+            simulateReset();
+            DeviceKeyManager mgr2;
+            CHECK(mgr2.takeCandidateKey(key) == SYSTEM_ERROR_CRYPTO_KEY_NOT_FOUND);
         }
     }
 
@@ -332,9 +376,10 @@ TEST_CASE("DeviceKeyManager") {
             EcpPrivateKey key;
             REQUIRE(mgr.generateKey(key) == 0);
             REQUIRE(mgr.setCandidateKey(key) == 0);
+            simulateReset();
             DeviceKeyManager mgr2;
             EcpPrivateKey loadedKey;
-            REQUIRE(mgr2.getCandidateKey(loadedKey) == 0);
+            REQUIRE(mgr2.takeCandidateKey(loadedKey) == 0);
             CHECK(keyData(loadedKey) == keyData(key));
         }
     }

@@ -35,6 +35,7 @@
 #include "mbedtls/pk.h"
 
 #include <optional>
+#include <memory>
 #include <string>
 #include <cstring>
 
@@ -48,6 +49,8 @@ const auto PREPARE = particle_cloud_Request_Type_CONFIG_PREPARE_DEVICE_KEY_CHANG
 const auto FINALIZE = particle_cloud_Request_Type_CONFIG_FINALIZE_DEVICE_KEY_CHANGE;
 
 const size_t KEY_ID_SIZE = 16;
+
+const auto CANDIDATE_KEY_FILE = "/sys/new_device_key";
 
 int g_resetCount = 0;
 int g_clearSessionCount = 0;
@@ -226,14 +229,19 @@ public:
         runTimers();
     }
 
+    // Reads the candidate key file directly so that the key is not taken by the key manager
     std::optional<std::string> candidateKey() {
-        EcpPrivateKey key;
-        int r = DeviceKeyManager::instance().getCandidateKey(key);
-        if (r == SYSTEM_ERROR_CRYPTO_KEY_NOT_FOUND) {
+        fs::File f;
+        int r = f.open(CANDIDATE_KEY_FILE, LFS_O_RDONLY);
+        if (r == SYSTEM_ERROR_FILESYSTEM_NOENT) {
             return std::nullopt;
         }
         REQUIRE(r == 0);
-        return std::string(key.data(), key.size());
+        int size = f.size();
+        REQUIRE(size >= 0);
+        std::string data(size, '\0');
+        REQUIRE(f.read(data.data(), size) == size);
+        return data;
     }
 
     CoapFake& coap_;
@@ -307,8 +315,9 @@ TEST_CASE_METHOD(HandlerFixture, "DeviceKeyChangeRequestHandler changes the devi
             respondToFinalize(COAP_STATUS_CHANGED, encodeFinalizeResponse(0));
             auto key = candidateKey();
             REQUIRE(key);
-            EcpPrivateKey privKey;
-            REQUIRE(DeviceKeyManager::instance().getCandidateKey(privKey) == 0);
+            std::unique_ptr<char[]> keyData(new char[key->size()]);
+            std::memcpy(keyData.get(), key->data(), key->size());
+            EcpPrivateKey privKey(std::move(keyData), key->size());
             CHECK(derivePublicKey(privKey) == req.publicKey);
         }
 

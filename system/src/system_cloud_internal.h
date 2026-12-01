@@ -236,7 +236,7 @@ size_t cloudFunctionCount();
 int getCloudFunctionInfo(size_t index, const char** name);
 
 void acceptCandidateDeviceKey();
-void clearCandidateDeviceKey();
+void discardCandidateDeviceKey();
 
 } // namespace particle
 

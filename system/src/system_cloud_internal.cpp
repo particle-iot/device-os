@@ -285,7 +285,7 @@ void acceptCandidateDeviceKey() {
             nullptr /* reserved */);
 }
 
-void clearCandidateDeviceKey() {
+void discardCandidateDeviceKey() {
     if (!g_usingCandidateDeviceKey) {
         return;
     }

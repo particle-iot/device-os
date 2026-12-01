@@ -741,15 +741,15 @@ int HAL_FLASH_Read_CorePrivateKey(uint8_t *keyBuffer, private_key_generation_t* 
         // Check if there's a candidate key
         system::EcpPrivateKey key;
         auto& keyManager = system::DeviceKeyManager::instance();
-        int r = keyManager.getCandidateKey(key);
+        int r = keyManager.takeCandidateKey(key);
         if (r >= 0) {
             std::memcpy(keyBuffer, key.data(), key.size()); // XXX: keyBuffer is surely large enough :(
             hadKey = true;
             hadCandidateKey = true;
         } else {
             if (r != SYSTEM_ERROR_CRYPTO_KEY_NOT_FOUND) {
-                LOG(ERROR, "Error reading candidate device key");
-                keyManager.clearCandidateKey();
+                LOG(ERROR, "Error reading candidate device key: %d", r);
+                // Fall back to the current device key
             }
             copy_dct(keyBuffer, DCT_ALT_DEVICE_PRIVATE_KEY_OFFSET, DCT_ALT_DEVICE_PRIVATE_KEY_SIZE);
         }
