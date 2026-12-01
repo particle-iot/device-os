@@ -36,13 +36,12 @@ const auto CANDIDATE_KEY_FILE = "/sys/new_device_key";
 const size_t MAX_DEVICE_PRIVATE_KEY_SIZE = DCT_ALT_DEVICE_PRIVATE_KEY_SIZE; // 192
 const size_t MAX_DEVICE_PUBLIC_KEY_SIZE = DCT_ALT_DEVICE_PUBLIC_KEY_SIZE; // 128
 
-// Saves the device key to its default storage
-int saveNewDeviceKey(const char* data, size_t size) {
-    if (size > MAX_DEVICE_PRIVATE_KEY_SIZE) {
+int writeDeviceKeyToDct(const EcpPrivateKey& key) {
+    if (key.size() > DCT_ALT_DEVICE_PRIVATE_KEY_SIZE) {
         return SYSTEM_ERROR_TOO_LARGE;
     }
-    int r = dct_write_app_data(data, DCT_ALT_DEVICE_PRIVATE_KEY_OFFSET, size);
-    if (r != 0) { // `r` is not a system_error_t
+    int r = dct_write_app_data(key.data(), DCT_ALT_DEVICE_PRIVATE_KEY_OFFSET, key.size());
+    if (r != 0) { // Not a system_error_t
         return SYSTEM_ERROR_IO;
     }
     return 0;
@@ -53,11 +52,39 @@ int saveNewDeviceKey(const char* data, size_t size) {
 const size_t MAX_DEVICE_PRIVATE_KEY_SIZE = 1024;
 const size_t MAX_DEVICE_PUBLIC_KEY_SIZE = 1024;
 
-int saveNewDeviceKey(const char* data, size_t size) {
+int writeDeviceKeyToDct(const EcpPrivateKey& key) {
     return SYSTEM_ERROR_NOT_SUPPORTED; // TODO
 }
 
 #endif // !HAS_DCT
+
+int readDeviceKeyFromFile(const char* path, EcpPrivateKey& key) {
+    fs::File f;
+    int r = f.open(path, LFS_O_RDONLY);
+    if (r < 0) {
+        if (r == SYSTEM_ERROR_FILESYSTEM_NOENT) {
+            return SYSTEM_ERROR_CRYPTO_KEY_NOT_FOUND;
+        }
+        return r;
+    }
+    size_t privSize = CHECK(f.size());
+    if (!privSize) {
+        return SYSTEM_ERROR_BAD_DATA;
+    }
+    if (privSize > MAX_DEVICE_PRIVATE_KEY_SIZE) {
+        return SYSTEM_ERROR_TOO_LARGE;
+    }
+    std::unique_ptr<char[]> privData(new(std::nothrow) char[privSize]);
+    if (!privData) {
+        return SYSTEM_ERROR_NO_MEMORY;
+    }
+    size_t bytesRead = CHECK(f.read(privData.get(), privSize));
+    if (bytesRead != privSize) {
+        return SYSTEM_ERROR_BAD_DATA;
+    }
+    key = EcpPrivateKey(std::move(privData), privSize);
+    return 0;
+}
 
 } // namespace
 
@@ -93,30 +120,66 @@ int DeviceKeyManager::setCandidateKey(const EcpPrivateKey& key) {
     CHECK(f.close());
 
     CHECK(fs::rename(tmpPath, CANDIDATE_KEY_FILE));
-    hasCandidateKey_ = true;
     return 0;
 }
 
-int DeviceKeyManager::getCandidateKey(EcpPrivateKey& key) {
-    CHECK(loadCandidateKey(key));
+int DeviceKeyManager::takeCandidateKey(EcpPrivateKey& key) {
+    if (stagedKeyPath_[0]) {
+        return SYSTEM_ERROR_CRYPTO_KEY_NOT_FOUND; // Already taken
+    }
+    lfs_info info = {};
+    int r = fs::stat(CANDIDATE_KEY_FILE, &info);
+    if (r < 0) {
+        if (r == SYSTEM_ERROR_FILESYSTEM_NOENT) {
+            return SYSTEM_ERROR_CRYPTO_KEY_NOT_FOUND;
+        }
+        return r;
+    }
+
+    // Move the key to a temporary file so that it's discarded on the next boot unless it's accepted
+    fs::File f;
+    char tmpPath[TEMP_PATH_LEN + 1] = {};
+    CHECK(createTempFile(f, tmpPath, sizeof(tmpPath), LFS_O_WRONLY));
+    CHECK(f.close());
+    r = fs::rename(CANDIDATE_KEY_FILE, tmpPath);
+    if (r < 0) {
+        rmrf(tmpPath); // Ignore error
+        if (r == SYSTEM_ERROR_FILESYSTEM_NOENT) {
+            return SYSTEM_ERROR_CRYPTO_KEY_NOT_FOUND;
+        }
+        return r;
+    }
+    static_assert(sizeof(stagedKeyPath_) >= sizeof(tmpPath));
+    std::memcpy(stagedKeyPath_, tmpPath, sizeof(tmpPath));
+
+    CHECK(readDeviceKeyFromFile(stagedKeyPath_, key));
     return 0;
 }
 
 int DeviceKeyManager::acceptCandidateKey() {
+    if (!stagedKeyPath_[0]) {
+        return SYSTEM_ERROR_CRYPTO_KEY_NOT_FOUND;
+    }
     EcpPrivateKey k;
-    CHECK(loadCandidateKey(k));
-    CHECK(saveNewDeviceKey(k.data(), k.size()));
-    CHECK(rmrf(CANDIDATE_KEY_FILE));
-    hasCandidateKey_ = false;
+    CHECK(readDeviceKeyFromFile(stagedKeyPath_, k));
+    CHECK(writeDeviceKeyToDct(k));
+    int r = rmrf(stagedKeyPath_);
+    if (r < 0) {
+        LOG(ERROR, "Failed to remove staged device key: %d", r);
+    }
+    stagedKeyPath_[0] = '\0';
     return 0;
 }
 
 int DeviceKeyManager::clearCandidateKey() {
-    if (hasCandidateKey_.has_value() && !hasCandidateKey_.value()) {
-        return 0;
+    if (stagedKeyPath_[0]) {
+        int r = rmrf(stagedKeyPath_);
+        if (r < 0) {
+            LOG(ERROR, "Failed to remove staged device key: %d", r);
+        }
+        stagedKeyPath_[0] = '\0';
     }
     CHECK(rmrf(CANDIDATE_KEY_FILE));
-    hasCandidateKey_ = false;
     return 0;
 }
 
@@ -138,41 +201,6 @@ int DeviceKeyManager::generateKey(EcpPrivateKey& key) {
 DeviceKeyManager& DeviceKeyManager::instance() {
     static DeviceKeyManager mgr;
     return mgr;
-}
-
-int DeviceKeyManager::loadCandidateKey(EcpPrivateKey& key) {
-    if (hasCandidateKey_.has_value() && !hasCandidateKey_.value()) {
-        return SYSTEM_ERROR_CRYPTO_KEY_NOT_FOUND;
-    }
-    fs::File f;
-    int r = f.open(CANDIDATE_KEY_FILE, LFS_O_RDONLY);
-    if (r < 0) {
-        if (r == SYSTEM_ERROR_FILESYSTEM_NOENT) {
-            hasCandidateKey_ = false;
-            return SYSTEM_ERROR_CRYPTO_KEY_NOT_FOUND;
-        }
-        return r;
-    }
-
-    size_t privSize = CHECK(f.size());
-    if (!privSize) {
-        return SYSTEM_ERROR_BAD_DATA;
-    }
-    if (privSize > MAX_DEVICE_PRIVATE_KEY_SIZE) {
-        return SYSTEM_ERROR_TOO_LARGE;
-    }
-    std::unique_ptr<char[]> privData(new(std::nothrow) char[privSize]);
-    if (!privData) {
-        return SYSTEM_ERROR_NO_MEMORY;
-    }
-    size_t bytesRead = CHECK(f.read(privData.get(), privSize));
-    if (bytesRead != privSize) {
-        return SYSTEM_ERROR_BAD_DATA;
-    }
-
-    key = EcpPrivateKey(std::move(privData), privSize);
-    hasCandidateKey_ = true;
-    return 0;
 }
 
 int DeviceKeyChangeRequestHandler::handle(CoapMessagePtr& req) {
@@ -272,10 +300,10 @@ int DeviceKeyChangeRequestHandler::handleFinalizeResponse(int status, CoapMessag
     LOG(INFO, "Saved candidate device key");
     notifyComplete();
 
-    // Discard the DTLS session and reset to reload the device key
+    // Reset in safe mode to validate the new key
     clearSessionData();
-    system_reset(SYSTEM_RESET_MODE_NORMAL, RESET_REASON_CONFIG_UPDATE, 0 /* value */,
-            SYSTEM_RESET_FLAG_NO_WAIT, nullptr /* reserved */);
+    system_reset(SYSTEM_RESET_MODE_SAFE, RESET_REASON_CONFIG_UPDATE, 0 /* value */, SYSTEM_RESET_FLAG_NO_WAIT,
+            nullptr /* reserved */);
     return 0; // Unreachable
 }
 

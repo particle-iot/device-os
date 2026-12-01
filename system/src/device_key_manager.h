@@ -1,9 +1,9 @@
 #pragma once
 
 #include "cloud/request_handler.h"
+#include "file_util.h"
 
 #include <memory>
-#include <optional>
 #include <cstddef>
 
 namespace particle::system {
@@ -97,7 +97,9 @@ public:
  */
 class DeviceKeyManager {
 public:
-    DeviceKeyManager() = default;
+    DeviceKeyManager() :
+            stagedKeyPath_() {
+    }
 
     /**
      * Store a candidate device key.
@@ -111,26 +113,30 @@ public:
     int setCandidateKey(const EcpPrivateKey& key);
 
     /**
-     * Load the candidate device key.
+     * Take the candidate device key.
+     *
+     * The key is staged for use during the current boot: it can only be taken once, and a staged
+     * key is discarded on the next boot unless it's accepted via `acceptCandidateKey()`.
      *
      * @param[out] key Private key.
      * @return 0 on success, `SYSTEM_ERROR_CRYPTO_KEY_NOT_FOUND` if there's no candidate key, or
      *         another error code defined by `system_error_t`.
      */
-    int getCandidateKey(EcpPrivateKey& key);
+    int takeCandidateKey(EcpPrivateKey& key);
 
     /**
-     * Make the candidate device key the current device key.
+     * Make the staged candidate device key the current device key.
      *
-     * The key is written to the DCT and removed from the filesystem.
+     * The key must have been taken via `takeCandidateKey()`. It's written to the DCT and removed
+     * from the filesystem.
      *
-     * @return 0 on success, `SYSTEM_ERROR_CRYPTO_KEY_NOT_FOUND` if there's no candidate key, or
+     * @return 0 on success, `SYSTEM_ERROR_CRYPTO_KEY_NOT_FOUND` if there's no staged key, or
      *         another error code defined by `system_error_t`.
      */
     int acceptCandidateKey();
 
     /**
-     * Remove the candidate device key.
+     * Remove the candidate device key, including a staged one.
      *
      * @return 0 on success or if there's no candidate key, otherwise an error code defined by
      *         `system_error_t`.
@@ -153,9 +159,7 @@ public:
     static DeviceKeyManager& instance();
 
 private:
-    std::optional<bool> hasCandidateKey_;
-
-    int loadCandidateKey(EcpPrivateKey& key);
+    char stagedKeyPath_[TEMP_PATH_LEN + 1]; // Path to the staged key file or an empty string
 };
 
 class DeviceKeyChangeRequestHandler: public CloudRequestHandler {

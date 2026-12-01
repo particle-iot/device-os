@@ -265,7 +265,7 @@ void handle_cfod()
         } else {
             LOG(WARN, "Internet available, cloud not reachable");
             Spark_Error_Count = 3;
-            clearCandidateDeviceKey(); // Will reset the device if there's a candidate key
+            discardCandidateDeviceKey(); // Will reset the device if there's a candidate key
         }
     }
 
