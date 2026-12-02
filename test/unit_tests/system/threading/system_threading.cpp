@@ -67,6 +67,19 @@ int syncCall(int value, bool* onSystemThread) {
     return value * 2;
 }
 
+int plainSyncCall(int value, bool* onSystemThread) {
+    SYSTEM_THREAD_CONTEXT_SYNC(plainSyncCall(value, onSystemThread));
+    ++syncCallCount;
+    *onSystemThread = SystemThread.isCurrentThread();
+    return value * 2;
+}
+
+bool boolSyncCall(bool value, bool* onSystemThread) {
+    SYSTEM_THREAD_CONTEXT_SYNC(boolSyncCall(value, onSystemThread));
+    *onSystemThread = SystemThread.isCurrentThread();
+    return !value;
+}
+
 int nestedCall(int value) {
     SYSTEM_THREAD_CONTEXT_SYNC_OR_ERROR(nestedCall(value), SYSTEM_ERROR_NO_MEMORY);
     bool onSystemThread = false;
@@ -192,5 +205,43 @@ TEST_CASE("SYSTEM_THREAD_CONTEXT_SYNC_OR_ERROR") {
             t.join();
         }
         CHECK(mismatches == 0);
+    }
+}
+
+TEST_CASE("SYSTEM_THREAD_CONTEXT_SYNC") {
+    startSystemThread();
+
+    SECTION("runs the call on the system thread and returns its result") {
+        bool onSystemThread = false;
+        CHECK(plainSyncCall(21, &onSystemThread) == 42);
+        CHECK(onSystemThread);
+        onSystemThread = false;
+        CHECK(boolSyncCall(false, &onSystemThread));
+        CHECK(onSystemThread);
+    }
+
+    SECTION("does not allocate memory to hand the call off") {
+        bool onSystemThread = false;
+        REQUIRE(plainSyncCall(1, &onSystemThread) == 2);
+        allocationCount = 0;
+        countAllocations = true;
+        int result = plainSyncCall(21, &onSystemThread);
+        countAllocations = false;
+        CHECK(result == 42);
+        CHECK(onSystemThread);
+        CHECK(allocationCount == 0);
+    }
+
+    SECTION("returns 0 without running the call if it can't be queued") {
+        bool onSystemThread = false;
+        int countBefore = syncCallCount;
+        test::setQueuePutFailure(true);
+        int result = plainSyncCall(21, &onSystemThread);
+        bool boolResult = boolSyncCall(false, &onSystemThread);
+        test::setQueuePutFailure(false);
+        CHECK(result == 0);
+        CHECK_FALSE(boolResult);
+        CHECK(syncCallCount == countBefore);
+        CHECK_FALSE(onSystemThread);
     }
 }

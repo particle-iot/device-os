@@ -21,7 +21,7 @@
 
 #include <atomic>
 
-test(SYSTEM_08_1_coap_api_calls_from_concurrent_threads_and_timer) {
+test(SYSTEM_08_1_system_thread_calls_from_concurrent_threads_and_timer) {
     Particle.disconnect();
     Network.disconnect();
 
@@ -33,10 +33,14 @@ test(SYSTEM_08_1_coap_api_calls_from_concurrent_threads_and_timer) {
     };
     const size_t threadCount = sizeof(priorities) / sizeof(priorities[0]);
 
+    const system_tick_t lastSync = Particle.timeSyncedLast();
     std::atomic<int> failures(0);
-    auto callLoop = [&failures]() {
+    auto callLoop = [&failures, lastSync]() {
         for (int i = 0; i < callCount; ++i) {
             if (coap_cancel_request(i + 1, nullptr) != 0) {
+                ++failures;
+            }
+            if (Particle.timeSyncedLast() != lastSync) {
                 ++failures;
             }
         }

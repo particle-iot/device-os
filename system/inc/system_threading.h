@@ -97,18 +97,11 @@ os_mutex_recursive_t mutex_usb_serial();
 // assumed to be bound by the caller, the parameters don't need marshalling
 // fn: the function call to perform. This is textually substitued into a lambda, with the
 // parameters passed by copy.
-#define SYSTEM_THREAD_CONTEXT_SYNC(fn) \
-    if (particle::SystemThread.isStarted() && !particle::SystemThread.isCurrentThread()) { \
-        auto callable = particle::FFL([=]() { return (fn); }); \
-        auto future = particle::SystemThread.invoke_future(callable); \
-        auto result = future ? future->get() : 0;  \
-        delete future; \
-        return result; \
-    }
+#define SYSTEM_THREAD_CONTEXT_SYNC(fn) SYSTEM_THREAD_CONTEXT_SYNC_OR_ERROR(fn, 0)
 
 #define SYSTEM_THREAD_CONTEXT_SYNC_OR_ERROR(fn, error) \
     if (particle::SystemThread.isStarted() && !particle::SystemThread.isCurrentThread()) { \
-        auto callable = [&]() { return (fn); }; \
+        auto callable = [=]() { return (fn); }; \
         ::SyncTask<decltype(callable)> task(callable); \
         if (!particle::SystemThread.invoke_sync(task)) { \
             return error; \
