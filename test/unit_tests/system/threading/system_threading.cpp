@@ -46,6 +46,8 @@ std::atomic<size_t> allocationCount(0);
 
 std::atomic<int> syncCallCount(0);
 
+const int QUEUE_FAILURE_RESULT = 1234;
+
 struct Gate {
     std::mutex mutex;
     std::condition_variable cond;
@@ -61,33 +63,40 @@ void startSystemThread() {
 }
 
 int syncCall(int value, bool* onSystemThread) {
-    SYSTEM_THREAD_CONTEXT_SYNC_OR_ERROR(syncCall(value, onSystemThread), SYSTEM_ERROR_NO_MEMORY);
-    ++syncCallCount;
-    *onSystemThread = SystemThread.isCurrentThread();
-    return value * 2;
-}
-
-int plainSyncCall(int value, bool* onSystemThread) {
-    SYSTEM_THREAD_CONTEXT_SYNC(plainSyncCall(value, onSystemThread));
+    SYSTEM_THREAD_CONTEXT_SYNC(syncCall(value, onSystemThread));
     ++syncCallCount;
     *onSystemThread = SystemThread.isCurrentThread();
     return value * 2;
 }
 
 bool boolSyncCall(bool value, bool* onSystemThread) {
-    SYSTEM_THREAD_CONTEXT_SYNC(boolSyncCall(value, onSystemThread));
+    SYSTEM_THREAD_CONTEXT_SYNC_OR_RESULT(boolSyncCall(value, onSystemThread), false);
+    ++syncCallCount;
     *onSystemThread = SystemThread.isCurrentThread();
     return !value;
 }
 
+int customResultSyncCall(int value, bool* onSystemThread) {
+    SYSTEM_THREAD_CONTEXT_SYNC_OR_RESULT(customResultSyncCall(value, onSystemThread), QUEUE_FAILURE_RESULT);
+    ++syncCallCount;
+    *onSystemThread = SystemThread.isCurrentThread();
+    return value * 2;
+}
+
+int lambdaSyncCall(int value) {
+    SYSTEM_THREAD_CONTEXT_SYNC_CALL_RESULT([=]() {
+        return SystemThread.isCurrentThread() ? value * 2 : -1;
+    }());
+}
+
 int nestedCall(int value) {
-    SYSTEM_THREAD_CONTEXT_SYNC_OR_ERROR(nestedCall(value), SYSTEM_ERROR_NO_MEMORY);
+    SYSTEM_THREAD_CONTEXT_SYNC(nestedCall(value));
     bool onSystemThread = false;
     return syncCall(value, &onSystemThread) + (onSystemThread ? 1 : 0);
 }
 
 int gatedCall(Gate* gate) {
-    SYSTEM_THREAD_CONTEXT_SYNC_OR_ERROR(gatedCall(gate), SYSTEM_ERROR_NO_MEMORY);
+    SYSTEM_THREAD_CONTEXT_SYNC(gatedCall(gate));
     std::unique_lock<std::mutex> lock(gate->mutex);
     gate->entered = true;
     gate->cond.notify_all();
@@ -116,7 +125,7 @@ void operator delete(void* ptr, size_t) noexcept {
     std::free(ptr);
 }
 
-TEST_CASE("SYSTEM_THREAD_CONTEXT_SYNC_OR_ERROR") {
+TEST_CASE("SYSTEM_THREAD_CONTEXT_SYNC") {
     startSystemThread();
 
     SECTION("runs the call on the system thread and returns its result") {
@@ -150,6 +159,10 @@ TEST_CASE("SYSTEM_THREAD_CONTEXT_SYNC_OR_ERROR") {
 
     SECTION("runs the call inline when called on the system thread") {
         CHECK(nestedCall(5) == 11);
+    }
+
+    SECTION("accepts a lambda invoked in place") {
+        CHECK(lambdaSyncCall(21) == 42);
     }
 
     SECTION("ignores stray notifications to the calling thread") {
@@ -208,39 +221,39 @@ TEST_CASE("SYSTEM_THREAD_CONTEXT_SYNC_OR_ERROR") {
     }
 }
 
-TEST_CASE("SYSTEM_THREAD_CONTEXT_SYNC") {
+TEST_CASE("SYSTEM_THREAD_CONTEXT_SYNC_OR_RESULT") {
     startSystemThread();
 
     SECTION("runs the call on the system thread and returns its result") {
         bool onSystemThread = false;
-        CHECK(plainSyncCall(21, &onSystemThread) == 42);
+        CHECK(boolSyncCall(false, &onSystemThread));
         CHECK(onSystemThread);
         onSystemThread = false;
-        CHECK(boolSyncCall(false, &onSystemThread));
+        CHECK(customResultSyncCall(21, &onSystemThread) == 42);
         CHECK(onSystemThread);
     }
 
     SECTION("does not allocate memory to hand the call off") {
         bool onSystemThread = false;
-        REQUIRE(plainSyncCall(1, &onSystemThread) == 2);
+        REQUIRE(boolSyncCall(false, &onSystemThread));
         allocationCount = 0;
         countAllocations = true;
-        int result = plainSyncCall(21, &onSystemThread);
+        bool result = boolSyncCall(false, &onSystemThread);
         countAllocations = false;
-        CHECK(result == 42);
+        CHECK(result);
         CHECK(onSystemThread);
         CHECK(allocationCount == 0);
     }
 
-    SECTION("returns 0 without running the call if it can't be queued") {
+    SECTION("returns the given result without running the call if it can't be queued") {
         bool onSystemThread = false;
         int countBefore = syncCallCount;
         test::setQueuePutFailure(true);
-        int result = plainSyncCall(21, &onSystemThread);
         bool boolResult = boolSyncCall(false, &onSystemThread);
+        int customResult = customResultSyncCall(21, &onSystemThread);
         test::setQueuePutFailure(false);
-        CHECK(result == 0);
         CHECK_FALSE(boolResult);
+        CHECK(customResult == QUEUE_FAILURE_RESULT);
         CHECK(syncCallCount == countBefore);
         CHECK_FALSE(onSystemThread);
     }
