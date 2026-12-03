@@ -102,7 +102,7 @@ os_mutex_recursive_t mutex_usb_serial();
 #define SYSTEM_THREAD_CONTEXT_SYNC_OR_ERROR(fn, error) \
     if (particle::SystemThread.isStarted() && !particle::SystemThread.isCurrentThread()) { \
         auto callable = [=]() { return (fn); }; \
-        ::SyncTask<decltype(callable)> task(callable); \
+        particle::SyncTask<decltype(callable)> task(callable); \
         if (!particle::SystemThread.invoke_sync(task)) { \
             return error; \
         } \

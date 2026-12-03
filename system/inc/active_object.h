@@ -257,6 +257,8 @@ public:
     }
 };
 
+namespace particle {
+
 template<typename F>
 class SyncTask : public Message
 {
@@ -293,6 +295,8 @@ private:
     const os_thread_t waiter_;
     std::atomic<bool> done_;
 };
+
+} // namespace particle
 
 
 class ActiveObjectBase
