@@ -230,18 +230,20 @@ To declare that this function should be executed on the system thread, we only
 need add one macro:
 
 ```
-    SYSTEM_THREAD_CONTEXT_SYNC(spark_subscribe(eventName, handler, handler_data, scope, deviceID, reserved));
+    SYSTEM_THREAD_CONTEXT_SYNC_OR_RESULT(spark_subscribe(eventName, handler, handler_data, scope, deviceID, reserved), false);
 ```
 
 This declares that the function call should be made in the context of the system
-thread, and synchronously. The full function then looks like this:
+thread, and synchronously. The second argument is returned if the call can't be
+queued. Functions returning `int` use `SYSTEM_THREAD_CONTEXT_SYNC()` instead, which
+returns `SYSTEM_ERROR_NO_MEMORY` in that case. The full function then looks like this:
 
 
 ```
 bool spark_subscribe(const char *eventName, EventHandler handler, void* handler_data,
         Spark_Subscription_Scope_TypeDef scope, const char* deviceID, void* reserved)
 {
-    SYSTEM_THREAD_CONTEXT_SYNC(spark_subscribe(eventName, handler, handler_data, scope, deviceID, reserved));
+    SYSTEM_THREAD_CONTEXT_SYNC_OR_RESULT(spark_subscribe(eventName, handler, handler_data, scope, deviceID, reserved), false);
     auto event_scope = convert(scope);
     bool success = spark_protocol_add_event_handler(sp, eventName, handler, event_scope, deviceID, handler_data);
     if (success && spark_cloud_flag_connected())
