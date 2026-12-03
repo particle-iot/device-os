@@ -24,6 +24,7 @@
 test(SYSTEM_08_1_system_thread_calls_from_concurrent_threads_and_timer) {
     Particle.disconnect();
     Network.disconnect();
+    assertTrue(waitFor(Particle.disconnected, 30000));
 
     const int callCount = 500;
     const os_thread_prio_t priorities[] = {
