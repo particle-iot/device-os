@@ -5,6 +5,8 @@
 #include "scope_guard.h"
 #include "unique_lock.h"
 
+#include <atomic>
+
 #if HAL_PLATFORM_FREERTOS
 #include <FreeRTOS.h>
 #endif // HAL_PLATFORM_FREERTOS
@@ -668,6 +670,51 @@ test(THREAD_10_system_thread_invoke) {
 
     assertTrue(arg1.called);
     assertTrue(arg1.ok);
+}
+
+namespace {
+
+std::atomic<bool> slowInitStarted(false);
+std::atomic<int> slowInitThreadValue(0);
+
+struct SlowInit {
+    SlowInit() :
+            value(42) {
+        slowInitStarted = true;
+        delay(1000);
+    }
+
+    int value;
+};
+
+int slowInitValue() {
+    static SlowInit s;
+    return s.value;
+}
+
+} // namespace
+
+test(THREAD_11_scheduler_state) {
+    assertEqual((int)os_scheduler_get_state(nullptr), (int)OS_SCHEDULER_STATE_RUNNING);
+    os_scheduler_state_t state = OS_SCHEDULER_STATE_NOT_STARTED;
+    SINGLE_THREADED_BLOCK() {
+        state = os_scheduler_get_state(nullptr);
+    }
+    assertEqual((int)state, (int)OS_SCHEDULER_STATE_SUSPENDED);
+}
+
+test(THREAD_12_contended_function_local_static_initialization) {
+    Thread t("static_init", []() {
+        slowInitThreadValue = slowInitValue();
+    });
+    assertTrue(t.isValid());
+    assertTrue(waitFor([] {
+        return slowInitStarted.load();
+    }, 1000));
+    int value = slowInitValue();
+    t.join();
+    assertEqual(value, 42);
+    assertEqual(slowInitThreadValue.load(), 42);
 }
 
 #endif // PLATFORM_THREADING

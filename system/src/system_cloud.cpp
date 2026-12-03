@@ -109,7 +109,7 @@ int spark_publish_vitals(system_tick_t period_s_, void* reserved_)
 bool spark_subscribe(const char* event_name, EventHandler handler, void* handler_data,
         Spark_Subscription_Scope_TypeDef scope_deprecated, const char* device_id_deprecated, spark_subscribe_param* param)
 {
-    SYSTEM_THREAD_CONTEXT_SYNC(spark_subscribe(event_name, handler, handler_data, scope_deprecated, device_id_deprecated, param));
+    SYSTEM_THREAD_CONTEXT_SYNC_OR_RESULT(spark_subscribe(event_name, handler, handler_data, scope_deprecated, device_id_deprecated, param), false);
     int flags = 0;
     if (param) {
         if (param->flags & SUBSCRIBE_FLAG_CBOR_DATA) {
@@ -151,13 +151,13 @@ bool spark_sync_time(void *reserved)
 
 bool spark_sync_time_pending(void* reserved)
 {
-    SYSTEM_THREAD_CONTEXT_SYNC(spark_sync_time_pending(reserved));
+    SYSTEM_THREAD_CONTEXT_SYNC_OR_RESULT(spark_sync_time_pending(reserved), false);
     return spark_protocol_time_request_pending(system_cloud_protocol_instance(), nullptr);
 }
 
 system_tick_t spark_sync_time_last(time32_t* tm32, time_t* tm)
 {
-    SYSTEM_THREAD_CONTEXT_SYNC(spark_sync_time_last(tm32, tm));
+    SYSTEM_THREAD_CONTEXT_SYNC_OR_RESULT(spark_sync_time_last(tm32, tm), 0);
     return spark_protocol_time_last_synced(system_cloud_protocol_instance(), tm32, tm);
 }
 
@@ -166,7 +166,7 @@ bool spark_send_event(const char* name, const char* data, int ttl, uint32_t flag
     if (flags & PUBLISH_EVENT_FLAG_ASYNC) {
         SYSTEM_THREAD_CONTEXT_ASYNC_RESULT(spark_send_event(name, data, ttl, flags, reserved), true);
     } else {
-        SYSTEM_THREAD_CONTEXT_SYNC(spark_send_event(name, data, ttl, flags, reserved));
+        SYSTEM_THREAD_CONTEXT_SYNC_OR_RESULT(spark_send_event(name, data, ttl, flags, reserved), false);
     }
 
     spark_protocol_send_event_data d = {};
@@ -198,7 +198,7 @@ bool spark_send_event(const char* name, const char* data, int ttl, uint32_t flag
 
 bool spark_variable(const char *varKey, const void *userVar, Spark_Data_TypeDef userVarType, spark_variable_t* extra)
 {
-    SYSTEM_THREAD_CONTEXT_SYNC(spark_variable(varKey, userVar, userVarType, extra));
+    SYSTEM_THREAD_CONTEXT_SYNC_OR_RESULT(spark_variable(varKey, userVar, userVarType, extra), false);
 
     User_Var_Lookup_Table_t* item = NULL;
     if (NULL != userVar && NULL != varKey && strlen(varKey)<=USER_VAR_KEY_LENGTH)
@@ -214,7 +214,7 @@ bool spark_variable(const char *varKey, const void *userVar, Spark_Data_TypeDef 
  */
 bool spark_function(const char *funcKey, p_user_function_int_str_t pFunc, void* reserved)
 {
-    SYSTEM_THREAD_CONTEXT_SYNC(spark_function(funcKey, pFunc, reserved));
+    SYSTEM_THREAD_CONTEXT_SYNC_OR_RESULT(spark_function(funcKey, pFunc, reserved), false);
 
     bool result;
     if (funcKey) {                          // old call, with funcKey != NULL

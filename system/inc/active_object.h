@@ -28,6 +28,8 @@
 #include <thread>
 #include <future>
 #include <cstring>
+#include <utility>
+#include <atomic>
 
 #include "concurrent_hal.h"
 #include "hal_platform.h"
@@ -255,6 +257,47 @@ public:
     }
 };
 
+namespace particle {
+
+template<typename F>
+class SyncTask : public Message
+{
+public:
+    using Result = decltype(std::declval<F&>()());
+
+    explicit SyncTask(F& fn) :
+            fn_(fn),
+            result_(),
+            waiter_(os_thread_current(nullptr)),
+            done_(false) {
+    }
+
+    SyncTask(const SyncTask&) = delete;
+    SyncTask& operator=(const SyncTask&) = delete;
+
+    void operator()() override {
+        result_ = fn_();
+        const os_thread_t waiter = waiter_;
+        done_.store(true, std::memory_order_release);
+        os_thread_notify(waiter, nullptr);
+    }
+
+    Result wait() {
+        while (!done_.load(std::memory_order_acquire)) {
+            os_thread_wait(CONCURRENT_WAIT_FOREVER, nullptr);
+        }
+        return result_;
+    }
+
+private:
+    F& fn_;
+    Result result_;
+    const os_thread_t waiter_;
+    std::atomic<bool> done_;
+};
+
+} // namespace particle
+
 
 class ActiveObjectBase
 {
@@ -343,6 +386,12 @@ public:
 			}
         }
         return promise;
+    }
+
+    bool invoke_sync(Message& task)
+    {
+        Item message = &task;
+        return put(message);
     }
 
 };

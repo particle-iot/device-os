@@ -24,6 +24,7 @@
 
 #include <utility>
 #include <new>
+#include <type_traits>
 
 #if PLATFORM_THREADING
 
@@ -97,25 +98,20 @@ os_mutex_recursive_t mutex_usb_serial();
 // assumed to be bound by the caller, the parameters don't need marshalling
 // fn: the function call to perform. This is textually substitued into a lambda, with the
 // parameters passed by copy.
-#define SYSTEM_THREAD_CONTEXT_SYNC(fn) \
-    if (particle::SystemThread.isStarted() && !particle::SystemThread.isCurrentThread()) { \
-        auto callable = particle::FFL([=]() { return (fn); }); \
-        auto future = particle::SystemThread.invoke_future(callable); \
-        auto result = future ? future->get() : 0;  \
-        delete future; \
-        return result; \
-    }
+#define SYSTEM_THREAD_CONTEXT_SYNC(fn) _SYSTEM_THREAD_CONTEXT_SYNC(fn, SYSTEM_ERROR_NO_MEMORY, true)
 
-#define SYSTEM_THREAD_CONTEXT_SYNC_OR_ERROR(fn, error) \
+#define SYSTEM_THREAD_CONTEXT_SYNC_OR_RESULT(fn, result) _SYSTEM_THREAD_CONTEXT_SYNC(fn, result, false)
+
+#define _SYSTEM_THREAD_CONTEXT_SYNC(fn, result, requireInt) \
     if (particle::SystemThread.isStarted() && !particle::SystemThread.isCurrentThread()) { \
-        auto callable = particle::FFL([=]() { return (fn); }); \
-        auto future = particle::SystemThread.invoke_future(callable); \
-        if (!future) { \
-            return error; \
+        auto callable = [=]() { return (fn); }; \
+        static_assert(!(requireInt) || std::is_same<decltype(callable()), int>::value, \
+                "SYSTEM_THREAD_CONTEXT_SYNC() requires a function returning int, use SYSTEM_THREAD_CONTEXT_SYNC_OR_RESULT()"); \
+        particle::SyncTask<decltype(callable)> task(callable); \
+        if (!particle::SystemThread.invoke_sync(task)) { \
+            return (result); \
         } \
-        auto result = future->get(); \
-        delete future; \
-        return result; \
+        return task.wait(); \
     }
 
 #define SYSTEM_THREAD_CURRENT() (particle::SystemThread.isCurrentThread())
@@ -127,7 +123,7 @@ os_mutex_recursive_t mutex_usb_serial();
 #define _THREAD_CONTEXT_ASYNC_TRY(thread, fn)
 #define _THREAD_CONTEXT_ASYNC_RESULT(thread, fn, result)
 #define SYSTEM_THREAD_CONTEXT_SYNC(fn)
-#define SYSTEM_THREAD_CONTEXT_SYNC_OR_ERROR(fn, error)
+#define SYSTEM_THREAD_CONTEXT_SYNC_OR_RESULT(fn, result)
 
 #define SYSTEM_THREAD_CURRENT() (1)
 #define APPLICATION_THREAD_CURRENT() (1)
