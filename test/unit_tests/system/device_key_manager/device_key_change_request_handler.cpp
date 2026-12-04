@@ -52,6 +52,9 @@ const size_t KEY_ID_SIZE = 16;
 
 const auto CANDIDATE_KEY_FILE = "/sys/new_device_key";
 
+// Must match the value used by the key manager
+const uint32_t VALIDATION_RESET_MARKER = 0x6b65796b;
+
 int g_resetCount = 0;
 int g_resetMode = -1; // Mode passed to the last system_reset() call
 int g_clearSessionCount = 0;
@@ -182,6 +185,7 @@ public:
             coap_(CoapFake::instance()) {
         g_resetCount = 0;
         g_resetMode = -1;
+        particle::system::test::validationResetMarker() = 0;
         g_clearSessionCount = 0;
         ensureDir("/sys");
         ensureDir("/tmp");
@@ -338,6 +342,8 @@ TEST_CASE_METHOD(HandlerFixture, "DeviceKeyChangeRequestHandler changes the devi
         CHECK(g_clearSessionCount == 1);
         CHECK(g_resetCount == 1);
         CHECK(g_resetMode == SYSTEM_RESET_MODE_SAFE); // The new key is validated in safe mode
+        // The device is marked to be validating the new key after the reset
+        CHECK(particle::system::test::validationResetMarker() == VALIDATION_RESET_MARKER);
     }
 
     SECTION("discards the new key if the server rejects the change") {
@@ -360,6 +366,7 @@ TEST_CASE_METHOD(HandlerFixture, "DeviceKeyChangeRequestHandler changes the devi
         CHECK(completeCount_ == 1);
         CHECK(!candidateKey());
         CHECK(g_resetCount == 0);
+        CHECK(particle::system::test::validationResetMarker() == 0);
     }
 
     SECTION("fails if the prepare response can't be delivered") {

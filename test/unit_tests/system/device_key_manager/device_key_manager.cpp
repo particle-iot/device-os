@@ -46,6 +46,9 @@ namespace {
 
 const auto CANDIDATE_KEY_FILE = "/sys/new_device_key";
 
+// Must match the value used by the key manager
+const uint32_t VALIDATION_RESET_MARKER = 0x6b65796b;
+
 const size_t MAX_DEVICE_PRIVATE_KEY_SIZE = DCT_ALT_DEVICE_PRIVATE_KEY_SIZE;
 const size_t MAX_DEVICE_PUBLIC_KEY_SIZE = DCT_ALT_DEVICE_PUBLIC_KEY_SIZE;
 
@@ -154,6 +157,8 @@ int mbedtls_default_rng(void*, unsigned char* data, size_t size) {
 TEST_CASE("DeviceKeyManager") {
     resetFilesystem();
 
+    particle::system::test::validationResetMarker() = 0;
+
     DeviceKeyManager mgr;
 
     SECTION("takeCandidateKey()") {
@@ -220,6 +225,29 @@ TEST_CASE("DeviceKeyManager") {
             EcpPrivateKey key;
             CHECK(mgr.takeCandidateKey(key) == SYSTEM_ERROR_TOO_LARGE);
             CHECK(!readFile(CANDIDATE_KEY_FILE));
+        }
+    }
+
+    SECTION("wasResetForKeyValidation()") {
+        SECTION("returns false by default") {
+            CHECK(!mgr.wasResetForKeyValidation());
+        }
+
+        SECTION("returns true if the marker is set") {
+            particle::system::test::validationResetMarker() = VALIDATION_RESET_MARKER;
+            DeviceKeyManager mgr2;
+            CHECK(mgr2.wasResetForKeyValidation());
+            CHECK(particle::system::test::validationResetMarker() == 0);
+            // The marker is consumed
+            DeviceKeyManager mgr3;
+            CHECK(!mgr3.wasResetForKeyValidation());
+        }
+
+        SECTION("returns false if the marker has an unexpected value") {
+            particle::system::test::validationResetMarker() = VALIDATION_RESET_MARKER + 1;
+            DeviceKeyManager mgr2;
+            CHECK(!mgr2.wasResetForKeyValidation());
+            CHECK(particle::system::test::validationResetMarker() == 0);
         }
     }
 
