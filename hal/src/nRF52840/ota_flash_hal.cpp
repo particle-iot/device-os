@@ -732,47 +732,37 @@ void HAL_FLASH_Read_ServerPublicKey(uint8_t *keyBuffer)
 
 int HAL_FLASH_Read_CorePrivateKey(uint8_t *keyBuffer, private_key_generation_t* genspec)
 {
-    bool generatedKey = false;
+    bool generated = false;
     bool udp = HAL_Feature_Get(FEATURE_CLOUD_UDP);
-    if (udp) {
+    if (udp)
         copy_dct(keyBuffer, DCT_ALT_DEVICE_PRIVATE_KEY_OFFSET, DCT_ALT_DEVICE_PRIVATE_KEY_SIZE);
-    } else {
+    else
         copy_dct(keyBuffer, DCT_DEVICE_PRIVATE_KEY_OFFSET, EXTERNAL_FLASH_CORE_PRIVATE_KEY_LENGTH);
-    }
-    bool hadKey = (*keyBuffer != 0xff); // uninitialized
-    if (genspec->gen == PRIVATE_KEY_GENERATE_ALWAYS || (!hadKey && genspec->gen != PRIVATE_KEY_GENERATE_NEVER)) {
+    genspec->had_key = (*keyBuffer!=0xFF); // uninitialized
+    if (genspec->gen==PRIVATE_KEY_GENERATE_ALWAYS || (!genspec->had_key && genspec->gen!=PRIVATE_KEY_GENERATE_NEVER)) {
         hal_notify_event(HAL_EVENT_GENERATE_DEVICE_KEY, HAL_EVENT_FLAG_START, nullptr);
-        bool ok = true;
+        int error  = 1;
 #if HAL_PLATFORM_CLOUD_UDP
-        if (udp) {
-            int r = gen_ec_key(keyBuffer, DCT_ALT_DEVICE_PRIVATE_KEY_SIZE, key_gen_random_block, nullptr);
-            if (r <= 0) { // gen_ec_key() returns the key size
-                ok = false;
-            }
-        }
+        if (udp)
+        		error = gen_ec_key(keyBuffer, DCT_ALT_DEVICE_PRIVATE_KEY_SIZE, key_gen_random_block, NULL);
 #endif
 #if HAL_PLATFORM_CLOUD_TCP
-        if (!udp) {
-            int r = gen_rsa_key(keyBuffer, EXTERNAL_FLASH_CORE_PRIVATE_KEY_LENGTH, key_gen_random, nullptr);
-            if (r != 0) {
-                ok = false;
-            }
-        }
+		if (!udp)
+			error = gen_rsa_key(keyBuffer, EXTERNAL_FLASH_CORE_PRIVATE_KEY_LENGTH, key_gen_random, NULL);
 #endif
-        if (ok) {
-            if (udp) {
+        if (!error) 
+        {
+            if (udp)
                 dct_write_app_data(keyBuffer, DCT_ALT_DEVICE_PRIVATE_KEY_OFFSET, DCT_ALT_DEVICE_PRIVATE_KEY_SIZE);
-            } else {
+            else
                 dct_write_app_data(keyBuffer, DCT_DEVICE_PRIVATE_KEY_OFFSET, EXTERNAL_FLASH_CORE_PRIVATE_KEY_LENGTH);
-            }
-            // refetch and rewrite public key to ensure it is valid
-            fetch_device_public_key_ex();
-            generatedKey = true;
+			// refetch and rewrite public key to ensure it is valid
+			fetch_device_public_key_ex();
+            generated = true;
         }
         hal_notify_event(HAL_EVENT_GENERATE_DEVICE_KEY, HAL_EVENT_FLAG_STOP, nullptr);
     }
-    genspec->had_key = hadKey;
-    genspec->generated_key = generatedKey;
+    genspec->generated_key = generated;
     return 0;
 }
 
