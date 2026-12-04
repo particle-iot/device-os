@@ -1288,8 +1288,11 @@ void Spark_Protocol_Init(void)
 
         if (udp) {
             // Register a handler for generic Protobuf-encoded requests
-            coap_add_request_handler(PROTOBUF_REQUEST_URI, PROTOBUF_REQUEST_METHOD, 0 /* flags */, handleProtobufRequest,
-                    nullptr /* arg */, nullptr /* reserved */);
+            int r = coap_add_request_handler(PROTOBUF_REQUEST_URI, PROTOBUF_REQUEST_METHOD, 0 /* flags */,
+                    handleProtobufRequest, nullptr /* arg */, nullptr /* reserved */);
+            if (r < 0) {
+                LOG(ERROR, "Failed to register CoAP request handler: %d", r);
+            }
         }
 
 #if PLATFORM_ID == PLATFORM_GCC
