@@ -1229,9 +1229,18 @@ void Spark_Protocol_Init(void)
             if (r >= 0) {
                 std::memcpy(devicePrivKey, key.data(), key.size());
                 g_usingCandidateDeviceKey = true;
-            } else if (r != SYSTEM_ERROR_CRYPTO_KEY_NOT_FOUND) {
-                LOG(ERROR, "Error reading candidate device key: %d", r);
-                // Keep using the current device key
+            } else {
+                bool wasResetForValidation = DeviceKeyManager::instance().wasResetForKeyValidation();
+                if (r != SYSTEM_ERROR_CRYPTO_KEY_NOT_FOUND || wasResetForValidation) {
+                    LOG(ERROR, "Error loading candidate device key: %d", r);
+                }
+                if (wasResetForValidation && system_mode() == SAFE_MODE) {
+                    // The device was reset into safe mode to validate the candidate key but the key
+                    // couldn't be loaded. Reset into normal mode so that the device doesn't stay in
+                    // safe mode
+                    system_reset(SYSTEM_RESET_MODE_NORMAL, RESET_REASON_CONFIG_UPDATE, 0 /* value */,
+                            SYSTEM_RESET_FLAG_NO_WAIT, nullptr /* reserved */);
+                }
             }
         }
 

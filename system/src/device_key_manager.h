@@ -5,6 +5,7 @@
 
 #include <memory>
 #include <cstddef>
+#include <cstdint>
 
 namespace particle::system {
 
@@ -97,9 +98,10 @@ public:
  */
 class DeviceKeyManager {
 public:
-    DeviceKeyManager() :
-            stagedKeyPath_() {
-    }
+    /**
+     * Constructor.
+     */
+    DeviceKeyManager();
 
     /**
      * Store a candidate device key.
@@ -123,6 +125,15 @@ public:
      *         another error code defined by `system_error_t`.
      */
     int takeCandidateKey(EcpPrivateKey& key);
+
+    /**
+     * Check if the device was reset into safe mode to validate a candidate key.
+     *
+     * @return `true` if the device was reset to validate a candidate key, otherwise `false`.
+     */
+    bool wasResetForKeyValidation() const {
+        return resetForKeyValidation_;
+    }
 
     /**
      * Make the staged candidate device key the current device key.
@@ -160,6 +171,7 @@ public:
 
 private:
     char stagedKeyPath_[TEMP_PATH_LEN + 1]; // Path to the staged key file or an empty string
+    bool resetForKeyValidation_; // Whether the device was reset to validate a candidate key
 };
 
 class DeviceKeyChangeRequestHandler: public CloudRequestHandler {
@@ -175,5 +187,15 @@ private:
     int sendFinalizeRequest();
     int handleFinalizeResponse(int status, CoapMessagePtr& resp);
 };
+
+#ifdef UNIT_TEST
+
+namespace test {
+
+uint32_t& validationResetMarker();
+
+} // namespace test
+
+#endif // UNIT_TEST
 
 } // namespace particle::system

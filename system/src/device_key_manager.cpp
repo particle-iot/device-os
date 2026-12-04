@@ -6,6 +6,7 @@
 #include "mbedtls_util.h"
 #include "file_util.h"
 #include "random.h"
+#include "scope_guard.h"
 #include "check.h"
 
 #include <pb_encode.h>
@@ -21,6 +22,12 @@
 #define HAS_DCT 1
 #else
 #define HAS_DCT 0
+#endif
+
+#ifndef UNIT_TEST
+#include "platform_headers.h"
+#else
+#define retained_system
 #endif
 
 #define PB_CLOUD(_name) particle_cloud_##_name
@@ -40,6 +47,7 @@ int writeDeviceKeyToDct(const EcpPrivateKey& key) {
     if (key.size() > DCT_ALT_DEVICE_PRIVATE_KEY_SIZE) {
         return SYSTEM_ERROR_TOO_LARGE;
     }
+    // XXX: This only updates the private key, the public one will be updated on the next boot
     int r = dct_write_app_data(key.data(), DCT_ALT_DEVICE_PRIVATE_KEY_OFFSET, key.size());
     if (r != 0) { // Not a system_error_t
         return SYSTEM_ERROR_IO;
@@ -57,6 +65,11 @@ int writeDeviceKeyToDct(const EcpPrivateKey& key) {
 }
 
 #endif // !HAS_DCT
+
+const uint32_t VALIDATION_RESET_MARKER = 0x6b65796bu;
+
+// Set before resetting the device into safe mode to validate a candidate key
+retained_system uint32_t g_validationResetMarker;
 
 int readDeviceKeyFromFile(const char* path, EcpPrivateKey& key) {
     fs::File f;
@@ -123,36 +136,50 @@ int DeviceKeyManager::setCandidateKey(const EcpPrivateKey& key) {
     return 0;
 }
 
+DeviceKeyManager::DeviceKeyManager() :
+        stagedKeyPath_(),
+        resetForKeyValidation_(false) {
+    if (g_validationResetMarker) {
+        resetForKeyValidation_ = (g_validationResetMarker == VALIDATION_RESET_MARKER);
+        g_validationResetMarker = 0;
+    }
+}
+
 int DeviceKeyManager::takeCandidateKey(EcpPrivateKey& key) {
     if (stagedKeyPath_[0]) {
         return SYSTEM_ERROR_CRYPTO_KEY_NOT_FOUND; // Already taken
     }
     lfs_info info = {};
     int r = fs::stat(CANDIDATE_KEY_FILE, &info);
-    if (r < 0) {
-        if (r == SYSTEM_ERROR_FILESYSTEM_NOENT) {
-            return SYSTEM_ERROR_CRYPTO_KEY_NOT_FOUND;
-        }
-        return r;
+    if (r == SYSTEM_ERROR_FILESYSTEM_NOENT) {
+        return SYSTEM_ERROR_CRYPTO_KEY_NOT_FOUND;
     }
+    NAMED_SCOPE_GUARD(removeOrigFile, {
+        rmrf(CANDIDATE_KEY_FILE);
+    });
+    CHECK(r);
 
     // Move the key to a temporary file so that it's discarded on the next boot unless it's accepted
     fs::File f;
     char tmpPath[TEMP_PATH_LEN + 1] = {};
     CHECK(createTempFile(f, tmpPath, sizeof(tmpPath), LFS_O_WRONLY));
     CHECK(f.close());
+    NAMED_SCOPE_GUARD(removeTmpFile, {
+        rmrf(tmpPath);
+    });
     r = fs::rename(CANDIDATE_KEY_FILE, tmpPath);
     if (r < 0) {
-        rmrf(tmpPath); // Ignore error
         if (r == SYSTEM_ERROR_FILESYSTEM_NOENT) {
             return SYSTEM_ERROR_CRYPTO_KEY_NOT_FOUND;
         }
         return r;
     }
+    removeOrigFile.dismiss();
+
     static_assert(sizeof(stagedKeyPath_) >= sizeof(tmpPath));
     std::memcpy(stagedKeyPath_, tmpPath, sizeof(tmpPath));
-
     CHECK(readDeviceKeyFromFile(stagedKeyPath_, key));
+    removeTmpFile.dismiss();
     return 0;
 }
 
@@ -302,9 +329,22 @@ int DeviceKeyChangeRequestHandler::handleFinalizeResponse(int status, CoapMessag
 
     // Reset in safe mode to validate the new key
     clearSessionData();
+    g_validationResetMarker = VALIDATION_RESET_MARKER;
     system_reset(SYSTEM_RESET_MODE_SAFE, RESET_REASON_CONFIG_UPDATE, 0 /* value */, SYSTEM_RESET_FLAG_NO_WAIT,
             nullptr /* reserved */);
     return 0; // Unreachable
 }
+
+#ifdef UNIT_TEST
+
+namespace test {
+
+uint32_t& validationResetMarker() {
+    return g_validationResetMarker;
+}
+
+} // namespace test
+
+#endif // UNIT_TEST
 
 } // namespace particle::system
