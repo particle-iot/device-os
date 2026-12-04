@@ -50,7 +50,6 @@ LOG_SOURCE_CATEGORY("hal.ota")
 #include "platform_radio_stack.h"
 #include "check.h"
 #include "security_mode.h"
-#include "../../../system/src/device_key_manager.h" // FIXME
 
 extern volatile uint8_t SPARK_FLASH_UPDATE;
 
@@ -733,32 +732,14 @@ void HAL_FLASH_Read_ServerPublicKey(uint8_t *keyBuffer)
 
 int HAL_FLASH_Read_CorePrivateKey(uint8_t *keyBuffer, private_key_generation_t* genspec)
 {
-    bool hadKey = false;
-    bool hadCandidateKey = false;
     bool generatedKey = false;
     bool udp = HAL_Feature_Get(FEATURE_CLOUD_UDP);
     if (udp) {
-        // Check if there's a candidate key
-        system::EcpPrivateKey key;
-        auto& keyManager = system::DeviceKeyManager::instance();
-        int r = keyManager.takeCandidateKey(key);
-        if (r >= 0) {
-            std::memcpy(keyBuffer, key.data(), key.size()); // XXX: keyBuffer is surely large enough :(
-            hadKey = true;
-            hadCandidateKey = true;
-        } else {
-            if (r != SYSTEM_ERROR_CRYPTO_KEY_NOT_FOUND) {
-                LOG(ERROR, "Error reading candidate device key: %d", r);
-                // Fall back to the current device key
-            }
-            copy_dct(keyBuffer, DCT_ALT_DEVICE_PRIVATE_KEY_OFFSET, DCT_ALT_DEVICE_PRIVATE_KEY_SIZE);
-        }
+        copy_dct(keyBuffer, DCT_ALT_DEVICE_PRIVATE_KEY_OFFSET, DCT_ALT_DEVICE_PRIVATE_KEY_SIZE);
     } else {
         copy_dct(keyBuffer, DCT_DEVICE_PRIVATE_KEY_OFFSET, EXTERNAL_FLASH_CORE_PRIVATE_KEY_LENGTH);
     }
-    if (!hadKey) {
-        hadKey = (*keyBuffer != 0xff); // uninitialized
-    }
+    bool hadKey = (*keyBuffer != 0xff); // uninitialized
     if (genspec->gen == PRIVATE_KEY_GENERATE_ALWAYS || (!hadKey && genspec->gen != PRIVATE_KEY_GENERATE_NEVER)) {
         hal_notify_event(HAL_EVENT_GENERATE_DEVICE_KEY, HAL_EVENT_FLAG_START, nullptr);
         bool ok = true;
@@ -791,7 +772,6 @@ int HAL_FLASH_Read_CorePrivateKey(uint8_t *keyBuffer, private_key_generation_t* 
         hal_notify_event(HAL_EVENT_GENERATE_DEVICE_KEY, HAL_EVENT_FLAG_STOP, nullptr);
     }
     genspec->had_key = hadKey;
-    genspec->had_candidate_key = hadCandidateKey;
     genspec->generated_key = generatedKey;
     return 0;
 }
