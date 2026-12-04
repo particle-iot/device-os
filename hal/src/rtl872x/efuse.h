@@ -30,6 +30,8 @@ extern "C" {
 
 int efuse_read_logical(uint32_t offset, uint8_t* buf, size_t size);
 int efuse_write_logical(uint32_t offset, const uint8_t* buf, size_t size);
+void efuse_lock(void);
+void efuse_unlock(void);
 
 #ifdef __cplusplus
 }
