@@ -1206,23 +1206,39 @@ void Spark_Protocol_Init(void)
         descriptor.app_state_selector_info = compute_cloud_state_checksum;
 #endif
         // todo - this pushes a lot of data on the stack! refactor to remove heavy stack usage
-        unsigned char pubkey[EXTERNAL_FLASH_SERVER_PUBLIC_KEY_LENGTH];
-        unsigned char private_key[EXTERNAL_FLASH_CORE_PRIVATE_KEY_LENGTH];
-        memset(&pubkey, 0xff, sizeof(pubkey));
-        memset(&private_key, 0xff, sizeof(private_key));
+        unsigned char serverPubKey[EXTERNAL_FLASH_SERVER_PUBLIC_KEY_LENGTH];
+        unsigned char devicePrivKey[EXTERNAL_FLASH_CORE_PRIVATE_KEY_LENGTH];
+        memset(&serverPubKey, 0xff, sizeof(serverPubKey));
+        memset(&devicePrivKey, 0xff, sizeof(devicePrivKey));
+
+        // ensure the private key is read first since the public key may be derived from it:
+        // HAL_FLASH_Read_ServerPublicKey() calls fetch_device_public_key_ex() for some historical
+        // and likely obsolete reason
+        private_key_generation_t genspec = {};
+        genspec.gen = PRIVATE_KEY_GENERATE_MISSING;
+        HAL_FLASH_Read_CorePrivateKey(devicePrivKey, &genspec);
+        HAL_FLASH_Read_ServerPublicKey(serverPubKey);
+
+        if (udp) {
+            // Use the candidate device key instead of the current one if there's any
+            EcpPrivateKey key;
+            int r = DeviceKeyManager::instance().takeCandidateKey(key);
+            if (r >= 0 && key.size() > sizeof(devicePrivKey)) {
+                r = SYSTEM_ERROR_TOO_LARGE;
+            }
+            if (r >= 0) {
+                std::memcpy(devicePrivKey, key.data(), key.size());
+                g_usingCandidateDeviceKey = true;
+            } else if (r != SYSTEM_ERROR_CRYPTO_KEY_NOT_FOUND) {
+                LOG(ERROR, "Error reading candidate device key: %d", r);
+                // Keep using the current device key
+            }
+        }
 
         SparkKeys keys;
         keys.size = sizeof(keys);
-        keys.server_public = pubkey;
-        keys.core_private = private_key;
-
-        // ensure the private key is read first since the public key may be derived from it.
-        private_key_generation_t genspec = {};
-        genspec.gen = PRIVATE_KEY_GENERATE_MISSING;
-        HAL_FLASH_Read_CorePrivateKey(private_key, &genspec);
-        g_usingCandidateDeviceKey = genspec.had_candidate_key;
-
-        HAL_FLASH_Read_ServerPublicKey(pubkey);
+        keys.server_public = serverPubKey;
+        keys.core_private = devicePrivKey;
 
         uint8_t id_length = hal_get_device_id(NULL, 0);
         uint8_t id[id_length];
