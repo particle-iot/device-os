@@ -8,7 +8,7 @@
 #include "mbedtls/asn1.h"
 #include <string.h>
 
-int gen_ec_key(uint8_t* buffer, size_t max_length, int (*f_rng) (void *, uint8_t* buf, size_t len), void *p_rng)
+int gen_ec_key_with_size(uint8_t* buffer, size_t max_length, int (*f_rng) (void *, uint8_t* buf, size_t len), void *p_rng)
 {
 	mbedtls_pk_context key;
 	memset(&key, 0, sizeof(key));
@@ -25,6 +25,12 @@ int gen_ec_key(uint8_t* buffer, size_t max_length, int (*f_rng) (void *, uint8_t
 	}
 	mbedtls_pk_free(&key);
 	return result;
+}
+
+int gen_ec_key(uint8_t* buffer, size_t max_length, int (*f_rng) (void *, uint8_t* buf, size_t len), void *p_rng)
+{
+	int result = gen_ec_key_with_size(buffer, max_length, f_rng, p_rng);
+	return (result < 0) ? result : 0;
 }
 
 size_t determine_der_length(const uint8_t* key, size_t max_len)
