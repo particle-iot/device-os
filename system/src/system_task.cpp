@@ -761,6 +761,11 @@ void cloud_disconnect(unsigned flags, cloud_disconnect_reason cloudReason, netwo
             } else {
                 spark_protocol_command(spark_protocol_instance(), ProtocolCommands::TERMINATE, 0, nullptr);
             }
+        } else {
+            // The DISCONNECT and TERMINATE commands close the v2 CoAP channel, but it may need to be
+            // closed explicitly if the cloud connection hasn't been fully established, e.g. when
+            // disconnecting after the handshake while the channel is only open for system messages
+            protocol::v2::CoapChannel::instance()->close();
         }
         if (opts.clearSession()) {
             clearSessionData();
