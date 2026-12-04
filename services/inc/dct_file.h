@@ -55,18 +55,25 @@ public:
         FsLock lk(fs_);
 
         CHECK_FS(open(LFS_O_WRONLY));
-        SCOPE_GUARD({
+        NAMED_SCOPE_GUARD(closeGuard, {
             close();
         });
 
-        ssize_t r = CHECK_FS(seek(offset));
+        CHECK_FS(seek(offset));
 
-        r = lfs_file_write(lfs(), &file_, buffer, size);
+        ssize_t r = lfs_file_write(lfs(), &file_, buffer, size);
         if (r < 0) {
             /* Error */
-            LOG_DEBUG(ERROR, "Failed to write to DCT: %d", r);
+            int err = filesystem_to_system_error(r);
+            LOG_DEBUG(ERROR, "Failed to write to DCT: %d", err);
+            return err;
+        }
+        if ((size_t)r != size) {
+            return SYSTEM_ERROR_IO; // Short write
         }
 
+        closeGuard.dismiss();
+        CHECK_FS(close());
         return r;
     }
 
