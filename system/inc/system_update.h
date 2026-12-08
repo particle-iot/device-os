@@ -7,14 +7,16 @@
 #include "appender.h"
 #include "system_defs.h"
 #include "system_info.h"
+#include "system_mode.h"
 #include "security_mode.h"
+
+#include <stdint.h>
 
 #ifdef __cplusplus
 extern "C" {
 #endif
 
 typedef class Stream Stream;
-#include <stdint.h>
 
 void set_start_dfu_flasher_serial_speed(uint32_t speed);
 
@@ -179,9 +181,42 @@ int system_refresh_flag(system_flag_t flag);
 int system_get_update_status(void* reserved);
 
 #ifdef __cplusplus
-}
-#endif
+} // extern "C"
 
+#include "enumflags.h"
+
+namespace particle::system {
+
+/**
+ * Flags for `setResetPending()`.
+ */
+enum class PendingResetFlag: int {
+    CLEAR_SESSION = 0x01 ///< Clear the cloud session data before resetting the device.
+};
+
+typedef EnumFlags<PendingResetFlag> PendingResetFlags;
+
+/**
+ * Request a system reset.
+ *
+ * @param reason Reset reason.
+ * @param mode Reset mode.
+ * @param flags Flags defined by `PendingResetFlag`.
+ */
+void setResetPending(System_Reset_Reason reason, system_reset_mode mode, PendingResetFlags flags = PendingResetFlags());
+
+/**
+ * Request a system reset.
+ *
+ * @param reason Reset reason.
+ * @param flags Flags defined by `PendingResetFlag`.
+ */
+inline void setResetPending(System_Reset_Reason reason, PendingResetFlags flags = PendingResetFlags()) {
+    setResetPending(reason, SYSTEM_RESET_MODE_NORMAL, flags);
+}
+
+} // particle::system
+
+#endif /* defined(__cplusplus) */
 
 #endif	/* SYSTEM_UPDATE_H */
-

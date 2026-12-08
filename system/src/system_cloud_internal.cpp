@@ -279,10 +279,10 @@ void acceptCandidateDeviceKey() {
     if (r < 0) {
         LOG(ERROR, "Error accepting candidate device key: %d", r);
     }
-    // Reset the device to reload the new key from the DCT
-    clearSessionData();
-    system_reset(SYSTEM_RESET_MODE_NORMAL, RESET_REASON_CONFIG_UPDATE, 0 /* value */, SYSTEM_RESET_FLAG_NO_WAIT,
-            nullptr /* reserved */);
+    // Reset the device to reload the new key from the DCT and update the public key there.
+    // The session is cleared before the reset so that the device sends a Hello message when
+    // it reconnects
+    setResetPending(RESET_REASON_CONFIG_UPDATE, PendingResetFlag::CLEAR_SESSION);
 }
 
 void discardCandidateDeviceKey() {
@@ -292,14 +292,10 @@ void discardCandidateDeviceKey() {
     g_usingCandidateDeviceKey = false;
 
     LOG(WARN, "Clearing candidate device key");
-    int r = DeviceKeyManager::instance().clearCandidateKey();
-    if (r < 0) {
-        LOG(ERROR, "Error clearing candidate device key: %d", r);
-    }
+    DeviceKeyManager::instance().clearCandidateKey();
+
     // Reset the device to load the previously used key
-    clearSessionData();
-    system_reset(SYSTEM_RESET_MODE_NORMAL, RESET_REASON_CONFIG_UPDATE, 0 /* value */, SYSTEM_RESET_FLAG_NO_WAIT,
-            nullptr /* reserved */);
+    setResetPending(RESET_REASON_CONFIG_UPDATE, PendingResetFlag::CLEAR_SESSION);
 }
 
 } // namespace particle
@@ -1238,8 +1234,7 @@ void Spark_Protocol_Init(void)
                     // The device was reset into safe mode to validate the candidate key but the key
                     // couldn't be loaded. Reset into normal mode so that the device doesn't stay in
                     // safe mode
-                    system_reset(SYSTEM_RESET_MODE_NORMAL, RESET_REASON_CONFIG_UPDATE, 0 /* value */,
-                            SYSTEM_RESET_FLAG_NO_WAIT, nullptr /* reserved */);
+                    setResetPending(RESET_REASON_CONFIG_UPDATE);
                 }
             }
         }
