@@ -20,7 +20,7 @@
 #include "device_key_manager.h"
 #include "cloud/protobuf.h"
 #include "system_cloud_internal.h"
-#include "system_mode.h"
+#include "system_update.h"
 #include "filesystem.h"
 #include "system_error.h"
 
@@ -55,9 +55,9 @@ const auto CANDIDATE_KEY_FILE = "/sys/new_device_key";
 // Must match the value used by the key manager
 const uint32_t VALIDATION_RESET_MARKER = 0x6b65796b;
 
-int g_resetCount = 0;
-int g_resetMode = -1; // Mode passed to the last system_reset() call
-int g_clearSessionCount = 0;
+int g_resetCount = 0; // Number of setResetPending() calls
+int g_resetMode = -1; // Mode passed to the last setResetPending() call
+PendingResetFlags g_resetFlags; // Flags passed to the last setResetPending() call
 
 // Request sent by the device or the "cloud" (particle.cloud.Request)
 struct DecodedRequest {
@@ -185,8 +185,8 @@ public:
             coap_(CoapFake::instance()) {
         g_resetCount = 0;
         g_resetMode = -1;
+        g_resetFlags = PendingResetFlags();
         particle::system::test::validationResetMarker() = 0;
-        g_clearSessionCount = 0;
         ensureDir("/sys");
         ensureDir("/tmp");
         REQUIRE(DeviceKeyManager::instance().clearCandidateKey() == 0);
@@ -282,19 +282,15 @@ private:
 
 // Fakes for the system functions used by the code under test
 
-namespace particle {
+namespace particle::system {
 
-void clearSessionData() {
-    ++g_clearSessionCount;
-}
-
-} // namespace particle
-
-int system_reset(unsigned mode, unsigned reason, unsigned value, unsigned flags, void* reserved) {
+void setResetPending(System_Reset_Reason reason, system_reset_mode mode, PendingResetFlags flags) {
     ++g_resetCount;
     g_resetMode = mode;
-    return 0;
+    g_resetFlags = flags;
 }
+
+} // namespace particle::system
 
 TEST_CASE_METHOD(HandlerFixture, "DeviceKeyChangeRequestHandler changes the device key") {
     auto prepResp = prepare();
@@ -316,7 +312,7 @@ TEST_CASE_METHOD(HandlerFixture, "DeviceKeyChangeRequestHandler changes the devi
         CHECK(!completeResult_);
     }
 
-    SECTION("saves the candidate key and resets the device when the server confirms the change") {
+    SECTION("saves the candidate key and schedules a reset when the server confirms the change") {
         SECTION("with an empty response payload") {
             auto req = ackPrepare();
             respondToFinalize(COAP_STATUS_CHANGED, encodeFinalizeResponse(0));
@@ -339,9 +335,9 @@ TEST_CASE_METHOD(HandlerFixture, "DeviceKeyChangeRequestHandler changes the devi
         CHECK(completeResult_ == 0);
         CHECK(!running_);
         CHECK(completeCount_ == 1);
-        CHECK(g_clearSessionCount == 1);
         CHECK(g_resetCount == 1);
         CHECK(g_resetMode == SYSTEM_RESET_MODE_SAFE); // The new key is validated in safe mode
+        CHECK(g_resetFlags == PendingResetFlag::CLEAR_SESSION);
         // The device is marked to be validating the new key after the reset
         CHECK(particle::system::test::validationResetMarker() == VALIDATION_RESET_MARKER);
     }

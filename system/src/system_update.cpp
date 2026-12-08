@@ -238,6 +238,8 @@ void set_flag(void* flag)
 namespace {
 
 System_Reset_Reason pendingResetReason = RESET_REASON_UNKNOWN;
+system_reset_mode pendingResetMode = SYSTEM_RESET_MODE_NORMAL;
+PendingResetFlags pendingResetFlags;
 
 int formatOtaUpdateStatusEventData(int result, uint8_t *buf, size_t size)
 {
@@ -259,14 +261,25 @@ int formatOtaUpdateStatusEventData(int result, uint8_t *buf, size_t size)
 
 void system_pending_shutdown(System_Reset_Reason reason)
 {
+    setResetPending(reason);
+}
+
+namespace particle::system {
+
+void setResetPending(System_Reset_Reason reason, system_reset_mode mode, PendingResetFlags flags)
+{
     uint8_t was_set = false;
     system_get_flag(SYSTEM_FLAG_RESET_PENDING, &was_set, nullptr);
     if (!was_set) {
-        system_set_flag(SYSTEM_FLAG_RESET_PENDING, 1, nullptr);
+        pendingResetMode = mode;
         pendingResetReason = reason;
+        pendingResetFlags |= flags;
+        system_set_flag(SYSTEM_FLAG_RESET_PENDING, 1, nullptr);
         system_notify_event(reset_pending);
     }
 }
+
+} // namespace particle::system
 
 inline bool canShutdown()
 {
@@ -276,13 +289,16 @@ inline bool canShutdown()
 void system_shutdown_if_enabled(void* data=nullptr)
 {
     // shutdown if user initiated poweroff or system reset is allowed
-    if (canShutdown())
-    {
-        if (SYSTEM_POWEROFF) {              // shutdown network module too.
+    if (canShutdown()) {
+        if (SYSTEM_POWEROFF) { // shutdown network module too.
             system_sleep(SLEEP_MODE_SOFTPOWEROFF, 0, 0, NULL);
-        }
-        else {
-            system_reset(SYSTEM_RESET_MODE_NORMAL, pendingResetReason, 0, 0, nullptr);
+        } else {
+            int flags = 0;
+            if (pendingResetFlags & PendingResetFlag::CLEAR_SESSION) {
+                flags |= SYSTEM_RESET_FLAG_NO_WAIT;
+                clearSessionData();
+            }
+            system_reset(pendingResetMode, pendingResetReason, 0 /* value */, flags, nullptr /* reserved */);
         }
     }
 }

@@ -1,7 +1,6 @@
 #include "cloud/protobuf.h"
 #include "device_key_manager.h"
-#include "system_cloud_internal.h"
-#include "system_mode.h"
+#include "system_update.h"
 #include "eckeygen.h"
 #include "mbedtls_util.h"
 #include "file_util.h"
@@ -327,12 +326,10 @@ int DeviceKeyChangeRequestHandler::handleFinalizeResponse(int status, CoapMessag
     LOG(INFO, "Saved candidate device key");
     notifyComplete();
 
-    // Reset in safe mode to validate the new key
-    clearSessionData();
+    // Reset into safe mode to validate the new key
     g_validationResetMarker = VALIDATION_RESET_MARKER;
-    system_reset(SYSTEM_RESET_MODE_SAFE, RESET_REASON_CONFIG_UPDATE, 0 /* value */, SYSTEM_RESET_FLAG_NO_WAIT,
-            nullptr /* reserved */);
-    return 0; // Unreachable
+    setResetPending(RESET_REASON_CONFIG_UPDATE, SYSTEM_RESET_MODE_SAFE, PendingResetFlag::CLEAR_SESSION);
+    return 0;
 }
 
 #ifdef UNIT_TEST
