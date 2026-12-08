@@ -119,9 +119,30 @@ extern void vApplicationTaskDeleteHook(void *pvTaskToDelete, volatile long* pxPe
 #define configUSE_APPLICATION_TASK_TAG					0
 #define configUSE_NEWLIB_REENTRANT						1
 
-struct _reent;
+#include <sys/reent.h>
+
+typedef struct newlib_tls_block {
+    struct _reent reent;
+    struct _rand48 rand48;
+    struct newlib_tls_block* next;
+} newlib_tls_block;
+
+#ifdef __cplusplus
+extern "C" {
+#endif
+extern void newlib_tls_init(newlib_tls_block* tls);
+extern void newlib_tls_deinit(newlib_tls_block* tls);
+#ifdef __cplusplus
+}
+#endif
+
+#define configTLS_BLOCK_TYPE newlib_tls_block
+#define configINIT_TLS_BLOCK(xTLSBlock, pxTopOfStack) newlib_tls_init(&(xTLSBlock))
+#define configSET_TLS_BLOCK(xTLSBlock) (_impure_ptr = &((xTLSBlock).reent))
+#define configDEINIT_TLS_BLOCK(xTLSBlock) newlib_tls_deinit(&(xTLSBlock))
+
 extern void newlib_impure_ptr_change(struct _reent* r);
-#define traceTASK_SWITCHED_IN() newlib_impure_ptr_change(&(pxCurrentTCB->xTLSBlock))
+#define traceTASK_SWITCHED_IN() newlib_impure_ptr_change(&(pxCurrentTCB->xTLSBlock.reent))
 
 // #define configUSE_CO_ROUTINES							1 ///
 #define configUSE_CO_ROUTINES							0 ///

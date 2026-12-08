@@ -33,6 +33,7 @@
 #include "hal_platform.h"
 #include "dct.h"
 #include "rng_hal.h"
+#include "newlib_impure.h"
 #include "interrupts_hal.h"
 #include <nrf_power.h>
 #include "ota_module.h"
@@ -468,7 +469,7 @@ void HAL_Core_Setup(void) {
     }
 
     // Initialize stdlib PRNG with a seed from hardware RNG
-    srand(HAL_RNG_GetRandomNumber());
+    newlib_tls_seed_unseeded();
 
     hal_rtc_init();
 

@@ -28,6 +28,7 @@
 #include "hal_platform.h"
 #include "dct.h"
 #include "rng_hal.h"
+#include "newlib_impure.h"
 #include "interrupts_hal.h"
 #include "ota_module.h"
 #include "bootloader.h"
@@ -414,7 +415,7 @@ void HAL_Core_Setup(void) {
     HAL_RNG_Configuration();
 
     // Initialize stdlib PRNG with a seed from hardware RNG
-    srand(HAL_RNG_GetRandomNumber());
+    newlib_tls_seed_unseeded();
 
 #if !defined(MODULAR_FIRMWARE) || !MODULAR_FIRMWARE
     module_user_init_hook();
