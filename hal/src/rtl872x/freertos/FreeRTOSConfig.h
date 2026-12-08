@@ -121,7 +121,7 @@ extern void vApplicationTaskDeleteHook(void *pvTaskToDelete, volatile long* pxPe
 
 struct _reent;
 extern void newlib_impure_ptr_change(struct _reent* r);
-#define traceTASK_SWITCHED_IN() newlib_impure_ptr_change(&(pxCurrentTCB->xNewLib_reent))
+#define traceTASK_SWITCHED_IN() newlib_impure_ptr_change(&(pxCurrentTCB->xTLSBlock))
 
 // #define configUSE_CO_ROUTINES							1 ///
 #define configUSE_CO_ROUTINES							0 ///

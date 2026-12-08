@@ -155,7 +155,7 @@ extern void vApplicationTaskDeleteHook(void *pvTaskToDelete, volatile long* pxPe
 
 // This macro allows us to understand when we are included from FreeRTOS sources
 extern void newlib_impure_ptr_change(struct _reent* r);
-#define traceTASK_SWITCHED_IN() newlib_impure_ptr_change(&(pxCurrentTCB->xNewLib_reent))
+#define traceTASK_SWITCHED_IN() newlib_impure_ptr_change(&(pxCurrentTCB->xTLSBlock))
 
 /* Set the following definitions to 1 to include the API function, or zero
 to exclude the API function. */
