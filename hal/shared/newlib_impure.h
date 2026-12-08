@@ -39,6 +39,8 @@ typedef void (*newlib_impure_cb)(struct _reent* r, size_t size, uint32_t version
 void newlib_impure_ptr_callback(newlib_impure_cb cb, void* ctx);
 void newlib_impure_ptr_change(struct _reent* r);
 void newlib_impure_ptr_change_module(struct _reent* r, size_t size, uint32_t version);
+void newlib_tls_seed_unseeded(void);
+void newlib_tls_seed_pending(void);
 
 #ifdef __cplusplus
 }

@@ -40,6 +40,7 @@
 #include "logging.h"
 #include "static_recursive_mutex.h"
 #include "service_debug.h"
+#include "newlib_impure.h"
 
 // For OpenOCD FreeRTOS support
 extern const int  __attribute__((used)) uxTopUsedPriority = configMAX_PRIORITIES - 1;
@@ -386,10 +387,14 @@ int os_mutex_recursive_unlock(os_mutex_recursive_t mutex)
 
 void os_thread_scheduling(bool enabled, void* reserved)
 {
-    if (enabled)
+    if (enabled) {
         xTaskResumeAll();
-    else
+#if HAL_PLATFORM_NEWLIB
+        newlib_tls_seed_pending();
+#endif // HAL_PLATFORM_NEWLIB
+    } else {
         vTaskSuspendAll();
+    }
 }
 
 os_scheduler_state_t os_scheduler_get_state(void* reserved)
