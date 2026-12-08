@@ -35,16 +35,6 @@ using namespace particle::protocol;
 #include "mbedtls_util.h"
 #include "mbedtls_compat.h"
 
-/**
- * Handle the cryptographically secure random seed from the cloud by using
- * it to seed the stdlib PRNG.
- * @param seed  A random value from a cryptographically secure random number generator.
- */
-void default_random_seed_from_cloud(unsigned int seed)
-{
-    srand(seed);
-}
-
 int spark_protocol_to_system_error (int error_) {
     return toSystemError(static_cast<ProtocolError>(error_));
 }
