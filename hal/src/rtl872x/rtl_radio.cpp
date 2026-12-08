@@ -35,6 +35,7 @@ extern "C" {
 #include "rtl_radio.h"
 #include "rtl_sdk_support.h"
 #include "km0_km4_ipc.h"
+#include "efuse.h"
 #include "logging.h"
 #include "service_debug.h"
 #include "osdep_service.h"
@@ -551,9 +552,11 @@ void rtwRadioAcquire(RtwRadio r) {
             info.end = (uint32_t)&link_prebootloader_wifi_fw_ram_end;
             DCache_CleanInvalidate((uint32_t)&info, sizeof(info));
             rtl_wifi_fw_resp resp = {};
+            efuse_lock();
             int r = km0_km4_ipc_send_request(KM0_KM4_IPC_CHANNEL_GENERIC, KM0_KM4_IPC_MSG_WIFI_FW_INIT, &info, sizeof(info), [](km0_km4_ipc_msg_t* msg, void* context) -> void {
                 memcpy(context, msg->data, std::min<size_t>(msg->size, sizeof(rtl_wifi_fw_resp)));
             }, &resp);
+            efuse_unlock();
             LOG(INFO, "WiFi KM0 firmware initialization started   result=%d (RAM start=%08x end=%08x)", r, info.start, info.end);
             LOG(INFO, "WiFi KM0 firmware initialization completed result=%d (RAM start=%08x end=%08x reserved=%08x)", resp.result, resp.start, resp.end, resp.reserved_heap);
             if (resp.result == SYSTEM_ERROR_NO_MEMORY) {

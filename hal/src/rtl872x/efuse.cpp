@@ -29,6 +29,18 @@ extern "C" {
 #include "rtl8721d_efuse.h"
 }
 
+void efuse_lock(void) {
+#if MODULE_FUNCTION != MOD_FUNC_BOOTLOADER
+    device_mutex_lock(RT_DEV_LOCK_EFUSE);
+#endif
+}
+
+void efuse_unlock(void) {
+#if MODULE_FUNCTION != MOD_FUNC_BOOTLOADER
+    device_mutex_unlock(RT_DEV_LOCK_EFUSE);
+#endif
+}
+
 int efuse_read_logical(uint32_t offset, uint8_t* buf, size_t size) {
 #if MODULE_FUNCTION != MOD_FUNC_BOOTLOADER
     std::unique_ptr<uint8_t[]> efuseData(new uint8_t[EFUSE_LOGICAL_SIZE]);
@@ -46,22 +58,14 @@ int efuse_read_logical(uint32_t offset, uint8_t* buf, size_t size) {
         // There are places in ambd_sdk where efuses might be read as well (e.g. BLE stack)
         // This is not a thread safe operation, so now those places are guarded with a lock in the SDK
         // Use the same lock here as well.
-#if MODULE_FUNCTION != MOD_FUNC_BOOTLOADER
-        device_mutex_lock(RT_DEV_LOCK_EFUSE);
-#endif
+        efuse_lock();
         EFUSE_LMAP_READ(efuseBuf);
-#if MODULE_FUNCTION != MOD_FUNC_BOOTLOADER
-        device_mutex_unlock(RT_DEV_LOCK_EFUSE);
-#endif
+        efuse_unlock();
         uint32_t crc1 = HAL_Core_Compute_CRC32(efuseBuf, EFUSE_LOGICAL_SIZE);
 
-#if MODULE_FUNCTION != MOD_FUNC_BOOTLOADER
-        device_mutex_lock(RT_DEV_LOCK_EFUSE);
-#endif
+        efuse_lock();
         EFUSE_LMAP_READ(efuseBuf);
-#if MODULE_FUNCTION != MOD_FUNC_BOOTLOADER
-        device_mutex_unlock(RT_DEV_LOCK_EFUSE);
-#endif
+        efuse_unlock();
         uint32_t crc2 = HAL_Core_Compute_CRC32(efuseBuf, EFUSE_LOGICAL_SIZE);
 
         dataConsistent = (crc1 == crc2);

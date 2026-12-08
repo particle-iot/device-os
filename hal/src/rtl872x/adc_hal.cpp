@@ -19,6 +19,7 @@ extern "C" {
 #include "rtl8721d.h"
 }
 #include "adc_hal.h"
+#include "efuse.h"
 #include "system_tick_hal.h"
 #include "pinmap_impl.h"
 #include "timer_hal.h"
@@ -63,6 +64,7 @@ public:
         ADC_InitTypeDef adcInitStruct = {};
         ADC_StructInit(&adcInitStruct);
         adcInitStruct.ADC_CvlistLen = 0;
+        efuse_lock();
         ADC_Init(&adcInitStruct);
         ADC_Cmd(ENABLE);
 
@@ -79,6 +81,7 @@ public:
         for (uint8_t index = 0; index < 2; index++) {
             EFUSE_PMAP_READ8(0, EFUSE_ADC_OFFSET + index, efuseBuf + index, L25EOUTVOLTAGE);
         }
+        efuse_unlock();
         adcOffset_ = (efuseBuf[1] << 8 | efuseBuf[0]);
 
         if (getCachedOffset(&adcCh8Offset_) != SYSTEM_ERROR_NONE) {
