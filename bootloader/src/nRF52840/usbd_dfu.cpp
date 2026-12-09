@@ -185,6 +185,10 @@ int DfuClassDriver::handleDfuDnload(SetupRequest* req) {
   switch (state_) {
     case detail::dfuIDLE:
     case detail::dfuDNLOAD_IDLE: {
+      if (req->wLength > sizeof(transferBuf_)) {
+        setError(detail::errUNKNOWN);
+        break;
+      }
       req_ = *req;
       if (req_.wLength > 0) {
         /* Normal request */
@@ -211,6 +215,10 @@ int DfuClassDriver::handleDfuUpload(SetupRequest* req) {
   switch (state_) {
     case detail::dfuIDLE:
     case detail::dfuUPLOAD_IDLE: {
+      if (req->wLength > sizeof(transferBuf_)) {
+        setError(detail::errUNKNOWN);
+        break;
+      }
       req_ = *req;
       if (req_.wValue == 0) {
         /* DfuSe command */
