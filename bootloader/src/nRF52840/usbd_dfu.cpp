@@ -596,7 +596,7 @@ const uint8_t* DfuClassDriver::getStringDescriptor(unsigned index, uint16_t* len
       }
       return (const uint8_t*)errorString_;
     }
-    auto m = mal_[idx];
+    auto m = idx < USBD_DFU_MAX_CONFIGURATIONS ? mal_[idx] : nullptr;
     if (m) {
       *conv = true;
       auto s = m->getString();
