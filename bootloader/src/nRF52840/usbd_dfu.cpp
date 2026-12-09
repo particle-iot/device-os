@@ -291,6 +291,7 @@ int DfuClassDriver::handleDfuGetStatus(SetupRequest* req) {
           }
           if (error) {
             setError(detail::DfuDeviceStatus::errVENDOR, false /* stall */, PROTECTED_MODE_ERROR);
+            break;
           }
         }
         /* Ask MAL to update bwPollTimeout depending on the current DfuSe command */
