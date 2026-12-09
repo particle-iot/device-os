@@ -88,7 +88,7 @@ int ControlInterfaceClassDriver::handleMsftRequest(SetupRequest* req) {
         } else {
             // Send dummy
             memset(requestData_, 0, sizeof(requestData_));
-            dev_->setupReply(req, requestData_, req->wLength);
+            dev_->setupReply(req, requestData_, sizeof(requestData_));
         }
     } else {
         dev_->setupError(req);
