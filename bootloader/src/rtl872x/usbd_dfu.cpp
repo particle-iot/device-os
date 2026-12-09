@@ -588,7 +588,7 @@ int DfuClassDriver::getString(unsigned id, uint16_t langId, uint8_t* buf, size_t
   if (id == status_.iString && status_.iString && state_ == dfu::detail::DfuDeviceState::dfuERROR && strlen(errorString_) ) {
     return dev_->getUnicodeString(errorString_, strlen(errorString_), buf, length);
   }
-  if (idx > HAL_PLATFORM_USB_DFU_INTERFACES) {
+  if (idx >= HAL_PLATFORM_USB_DFU_INTERFACES) {
     return -1;
   }
   auto m = mal_[idx];
