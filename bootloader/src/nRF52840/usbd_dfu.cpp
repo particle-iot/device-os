@@ -69,14 +69,14 @@ int DfuClassDriver::deInit(unsigned cfgIdx) {
 
 int DfuClassDriver::handleMsftRequest(SetupRequest* req) {
   if (req->wIndex == 0x0004) {
-    dev_->setupReply(req, msftExtCompatIdOsDescr_, req->wLength);
+    dev_->setupReply(req, msftExtCompatIdOsDescr_, sizeof(msftExtCompatIdOsDescr_));
   } else if (req->wIndex == 0x0005) {
     if ((req->wValue & 0xff) == 0x00) {
-      dev_->setupReply(req, msftExtPropOsDescr_, req->wLength);
+      dev_->setupReply(req, msftExtPropOsDescr_, sizeof(msftExtPropOsDescr_));
     } else {
       // Send dummy
-      const uint8_t dummy[10] = {0};
-      dev_->setupReply(req, dummy, req->wLength);
+      static const uint8_t dummy[10] = {0};
+      dev_->setupReply(req, dummy, sizeof(dummy));
     }
   } else {
     dev_->setupError(req);
