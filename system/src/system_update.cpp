@@ -273,7 +273,7 @@ void setResetPending(System_Reset_Reason reason, system_reset_mode mode, Pending
     if (!was_set) {
         pendingResetMode = mode;
         pendingResetReason = reason;
-        pendingResetFlags |= flags;
+        pendingResetFlags = flags;
         system_set_flag(SYSTEM_FLAG_RESET_PENDING, 1, nullptr);
         system_notify_event(reset_pending);
     }
