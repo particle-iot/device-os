@@ -265,6 +265,7 @@ void handle_cfod()
         } else {
             LOG(WARN, "Internet available, cloud not reachable");
             Spark_Error_Count = 3;
+            discardCandidateDeviceKey(); // Will reset the device if there's a candidate key
         }
     }
 
@@ -375,6 +376,7 @@ void handle_cloud_connection(bool force_events)
                     SPARK_CLOUD_CONNECTED = 1;
                     SPARK_CLOUD_HANDSHAKE_NOTIFY_DONE = 0;
                     cloud_failed_connection_attempts = 0;
+                    acceptCandidateDeviceKey(); // Will reset the device if there's a candidate key
                     protocol::v2::CoapChannel::instance()->open();
                     CloudDiagnostics::instance()->status(CloudDiagnostics::CONNECTED);
                     system_notify_event(cloud_status, cloud_status_connected);
@@ -759,6 +761,11 @@ void cloud_disconnect(unsigned flags, cloud_disconnect_reason cloudReason, netwo
             } else {
                 spark_protocol_command(spark_protocol_instance(), ProtocolCommands::TERMINATE, 0, nullptr);
             }
+        } else {
+            // The DISCONNECT and TERMINATE commands close the v2 CoAP channel, but it may need to be
+            // closed explicitly if the cloud connection hasn't been fully established, e.g. when
+            // disconnecting after the handshake while the channel is only open for system messages
+            protocol::v2::CoapChannel::instance()->close();
         }
         if (opts.clearSession()) {
             clearSessionData();
