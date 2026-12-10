@@ -1,0 +1,104 @@
+#include <memory>
+
+#include "application.h"
+
+#include "dct.h"
+#include "str_util.h"
+
+#include "unit-test/unit-test.h"
+
+namespace {
+
+using namespace particle;
+
+// How long to wait for the device to connect to the cloud
+const system_tick_t CONNECT_TIMEOUT = HAL_PLATFORM_MAX_CLOUD_CONNECT_TIME;
+
+// How long to wait for the device to disconnect from the cloud
+const system_tick_t DISCONNECT_TIMEOUT = 30 * 1000;
+
+// How long to wait for the key rotation after connecting to the cloud before reconnecting
+const system_tick_t KEY_ROTATION_ATTEMPT_TIMEOUT = 10 * 1000;
+
+// Overall time to wait for the key rotation, including the time it takes the user to start it
+const system_tick_t KEY_ROTATION_TOTAL_TIMEOUT = 30 * 60 * 1000;
+
+bool pushKey(size_t offs, size_t size) {
+    std::unique_ptr<char[]> key(new(std::nothrow) char[size]);
+    if (!key) {
+        return false;
+    }
+    if (dct_read_app_data_copy(offs, key.get(), size) != 0) {
+        return false;
+    }
+    std::unique_ptr<char[]> hex(new(std::nothrow) char[size * 2 + 1]);
+    if (!hex) {
+        return false;
+    }
+    toHex(key.get(), size, hex.get(), size * 2 + 1);
+    return TestRunner::instance()->pushMailboxMsg(hex.get(), 20000 /* wait */) == 0;
+}
+
+// Sends the current private and public keys of the device to the JS part of the test
+bool pushKeys() {
+    return pushKey(DCT_ALT_DEVICE_PRIVATE_KEY_OFFSET, DCT_ALT_DEVICE_PRIVATE_KEY_SIZE) &&
+            pushKey(DCT_ALT_DEVICE_PUBLIC_KEY_OFFSET, DCT_ALT_DEVICE_PUBLIC_KEY_SIZE);
+}
+
+bool connect() {
+    Particle.connect();
+    return waitFor(Particle.connected, CONNECT_TIMEOUT);
+}
+
+bool disconnect() {
+    Particle.disconnect();
+    return waitFor(Particle.disconnected, DISCONNECT_TIMEOUT);
+}
+
+} // namespace
+
+test(01_get_original_key) {
+    // Validate that the device can connect using the current key
+    assertTrue(connect());
+    assertTrue(pushKeys());
+}
+
+test(02_wait_for_key_rotation) {
+    System.disableReset();
+    // The key rotation can only start when the device connects to the cloud. The device doesn't
+    // know when the user starts the rotation so it reconnects until the rotation results in a
+    // pending reset
+    Test::out->println("Waiting for the key rotation to start");
+    bool pending = false;
+    auto t1 = millis();
+    while (millis() - t1 < KEY_ROTATION_TOTAL_TIMEOUT) {
+        if (connect() && waitFor(System.resetPending, KEY_ROTATION_ATTEMPT_TIMEOUT)) {
+            pending = true;
+            break;
+        }
+        disconnect();
+    }
+    if (!pending) {
+        System.enableReset();
+        Test::out->println("Key rotation timeout");
+        fail();
+        return;
+    }
+    // The device will reset into safe mode to validate the new key and then reset back into normal
+    // mode once the key is accepted
+    expectSafeMode();
+    System.enableReset();
+    t1 = millis();
+    while (millis() - t1 < 10000) {
+        Particle.process();
+        delay(100);
+    }
+    Test::out->println("System reset timeout");
+    fail();
+}
+
+test(03_get_new_key) {
+    // Validate that the device can connect using the new key
+    assertTrue(connect());
+    assertTrue(pushKeys());
+}

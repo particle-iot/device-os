@@ -295,8 +295,10 @@ void system_shutdown_if_enabled(void* data=nullptr)
         } else {
             int flags = 0;
             if (pendingResetFlags & PendingResetFlag::CLEAR_SESSION) {
-                flags |= SYSTEM_RESET_FLAG_NO_WAIT;
                 clearSessionData();
+                // Make sure the device is reset without disconnecting from the cloud gracefully,
+                // otherwise the sesson may get saved again
+                flags |= SYSTEM_RESET_FLAG_NO_WAIT;
             }
             system_reset(pendingResetMode, pendingResetReason, 0 /* value */, flags, nullptr /* reserved */);
         }
