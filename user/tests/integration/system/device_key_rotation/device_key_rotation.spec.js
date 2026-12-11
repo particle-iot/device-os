@@ -19,8 +19,8 @@ const crypto = require('crypto');
 let origPrivKey;
 let device;
 
-// Returns the DER structure at the beginning of a buffer, without the trailing padding
-function removeDerPadding(buf) {
+// Gets the length of the DER structure at the beginning of a buffer
+function derLength(buf) {
 	expect(buf.length).to.be.at.least(2);
 	expect(buf[0]).to.equal(0x30); // SEQUENCE
 	let len = buf[1];
@@ -28,54 +28,58 @@ function removeDerPadding(buf) {
 	if (len & 0x80) {
 		const lenBytes = len & 0x7f;
 		expect(lenBytes).to.be.within(1, 2);
-		len = buf.readUIntBE(2, lenBytes);
+		expect(buf.length).to.be.at.least(hdrLen + lenBytes);
+		len = buf.readUIntBE(hdrLen, lenBytes);
 		hdrLen += lenBytes;
 	}
 	expect(buf.length).to.be.at.least(hdrLen + len);
-	return buf.subarray(0, hdrLen + len);
+	return hdrLen + len;
 }
 
-// Checks that the public key stored in the DCT matches the private key. Both keys are hex-encoded
-// contents of the respective DCT fields
-function checkKeyPair(privKeyHex, pubKeyHex) {
-	// The private key is stored as a SEC1 DER structure followed by padding
-	const privKey = crypto.createPrivateKey({
-		key: removeDerPadding(Buffer.from(privKeyHex, 'hex')),
-		format: 'der',
-		type: 'sec1'
-	});
-	const expectedPubKey = crypto.createPublicKey(privKey).export({ format: 'der', type: 'spki' });
-	// The public key is stored as an SPKI DER structure aligned to the end of the field
-	const pubKey = Buffer.from(pubKeyHex, 'hex');
-	expect(pubKey.length).to.be.at.least(expectedPubKey.length);
-	expect(pubKey.subarray(pubKey.length - expectedPubKey.length).equals(expectedPubKey)).to.be.true;
+// Gets the device's private and public keys from the mailbox
+function getKeys(device) {
+	expect(device.mailBox.length).to.be.at.least(2);
+	const privData = Buffer.from(device.mailBox.shift().d, 'hex');
+	const pubData = Buffer.from(device.mailBox.shift().d, 'hex');
+
+	// The private key is stored at the beginning of its DCT section followed by padding
+	const privKey = privData.subarray(0, derLength(privData));
+
+	// The public key is stored at the end of its DCT section preceded by zero bytes
+	let offs = 0;
+	while (offs < pubData.length && pubData[offs] === 0) {
+		++offs;
+	}
+	expect(offs).to.be.below(pubData.length);
+	const pubKey = pubData.subarray(offs);
+	expect(derLength(pubKey)).to.equal(pubKey.length);
+
+	return [privKey, pubKey];
 }
 
-function getKeys() {
-	expect(device.mailBox.length).to.equal(2);
-	const privKey = device.mailBox.shift().d;
-	const pubKey = device.mailBox.shift().d;
-	expect(privKey).to.not.be.empty;
-	expect(pubKey).to.not.be.empty;
-	return { privKey, pubKey };
+// Validates that a public key matches a private key
+function validateKeys(privKey, pubKey) {
+	const key = crypto.createPrivateKey({ key: privKey, format: 'der', type: 'sec1' });
+	const expectedPubKey = crypto.createPublicKey(key).export({ format: 'der', type: 'spki' });
+	expect(pubKey).to.deep.equal(expectedPubKey);
 }
 
-function envFlag(name) {
+function isEnvFlagSet(name) {
 	const v = process.env[name];
 	return v !== undefined && v !== '0' && v.toLowerCase() !== 'false';
 }
 
 before(function() {
-	if (!envFlag('DEVICE_KEY_ROTATION_TEST')) {
+	if (!isEnvFlagSet('DEVICE_KEY_ROTATION_TEST')) {
 		this.skip();
 		return;
 	}
 	device = this.particle.devices[0];
 });
 
-test('01_get_original_key', async function() {
-	const { privKey, pubKey } = getKeys();
-	checkKeyPair(privKey, pubKey);
+test('01_get_original_keys', async function() {
+	const [privKey, pubKey] = getKeys(device);
+	validateKeys(privKey, pubKey);
 	origPrivKey = privKey;
 	console.log(`
 **************************************************************
@@ -87,9 +91,8 @@ Start the key rotation for device ${device.id} now
 test('02_wait_for_key_rotation', async function() {
 });
 
-test('03_get_new_key', async function() {
-	const { privKey, pubKey } = getKeys();
-	expect(privKey).to.not.equal(origPrivKey);
-	// The public key matches the new private key, so it has changed as well
-	checkKeyPair(privKey, pubKey);
+test('03_get_new_keys', async function() {
+	const [privKey, pubKey] = getKeys(device);
+	expect(privKey).to.not.deep.equal(origPrivKey);
+	validateKeys(privKey, pubKey);
 });
