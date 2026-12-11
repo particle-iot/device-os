@@ -57,10 +57,11 @@ bool disconnect() {
 
 } // namespace
 
-test(01_get_original_key) {
+test(01_get_original_keys) {
     // Validate that the device can connect using the current key
     assertTrue(connect());
     assertTrue(pushKeys());
+    assertTrue(disconnect());
 }
 
 test(02_wait_for_key_rotation) {
@@ -97,7 +98,7 @@ test(02_wait_for_key_rotation) {
     fail();
 }
 
-test(03_get_new_key) {
+test(03_get_new_keys) {
     // Validate that the device can connect using the new key
     assertTrue(connect());
     assertTrue(pushKeys());

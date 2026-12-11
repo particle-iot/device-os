@@ -1207,9 +1207,12 @@ void Spark_Protocol_Init(void)
         memset(&serverPubKey, 0xff, sizeof(serverPubKey));
         memset(&devicePrivKey, 0xff, sizeof(devicePrivKey));
 
-        // ensure the private key is read first since the public key may be derived from it:
-        // HAL_FLASH_Read_ServerPublicKey() calls fetch_device_public_key_ex() for some historical
-        // and likely obsolete reason
+        // XXX: The device key needs to be read before the server key. HAL_FLASH_Read_CorePrivateKey()
+        // updates the device public key in the DCT only when it generates a new private key, while
+        // HAL_FLASH_Read_ServerPublicKey() always updates the device public key if it doesn't match
+        // the private key stored in the DCT. The latter is likely just a historical behavior but it's
+        // also what updates the public key after the private key has been updated by other means, e.g.
+        // via DFU or following a key rotation
         private_key_generation_t genspec = {};
         genspec.gen = PRIVATE_KEY_GENERATE_MISSING;
         HAL_FLASH_Read_CorePrivateKey(devicePrivKey, &genspec);
