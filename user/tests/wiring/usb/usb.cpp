@@ -89,3 +89,12 @@ test(USB_17_FinalCdcSanity) {
 
 test(USB_18_StringDescriptors) {
 }
+
+test(USB_19_WcidExtPropertiesOtherInterface) {
+}
+
+test(USB_20_DfuRequests) {
+}
+
+test(USB_21_ControlChannelAfterDfu) {
+}

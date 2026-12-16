@@ -3,6 +3,8 @@
 
 const { UsbCdcPort } = require('../../test/usb_cdc');
 const { platformForName } = require('../../test/platform_util');
+const { UsbfsDevice } = require('../../test/usbfs');
+const { openDfuDevice } = require('../../test/particle_dfu');
 
 suite('USB');
 platform('gen3', 'gen4');
@@ -30,17 +32,34 @@ const STATUS_NOT_FOUND = 5;
 const WCID_VENDOR_CODE = 0xee;
 const MSFT_STRING_INDEX = 0xee;
 const WCID_GUID = '{20b6cfa4-6dc7-468a-a8db-faa7c23ddea5}';
+const WCID_EXT_COMPAT_ID = 0x0004;
+const WCID_EXT_PROPERTIES = 0x0005;
+const WCID_EXT_PROPERTIES_DUMMY_SIZE = 10;
+
+// DFU 1.1 and DfuSe (usbd_dfu.h)
+const DFU_DNLOAD = 1;
+const DFU_UPLOAD = 2;
+const DFU_GETSTATUS = 3;
+const DFU_CLRSTATUS = 4;
+const DFU_STATE_IDLE = 2;
+const DFU_STATE_ERROR = 10;
+const DFU_STATUS_OK = 0x00;
+const DFU_STATUS_ERR_UNKNOWN = 0x0e;
+const DFU_INTERFACE_CLASS = 0xfe;
+const DFU_INTERFACE_SUBCLASS = 0x01;
+const DFU_FUNCTIONAL_DESCRIPTOR_TYPE = 0x21;
+const DFUSE_COMMAND_GET_COMMAND = 0x00;
+const DFUSE_COMMAND_SET_ADDRESS_POINTER = 0x21;
+const DFUSE_COMMAND_ERASE = 0x41;
 
 const HOST_RESET_ITERATIONS = 5;
 const FINAL_CDC_DATA = Buffer.from('usb-final');
 
+const BUS_RESET_SETTLE_TIME = 2000;
+
 let device = null;
 let cdc = null;
 let platformInfo = null;
-// The vendor (control) interface is hardcoded to interface 2 on nRF52840 and
-// registered first (interface 0) on rtl872x, followed by the CDC comm/data
-// interface pair
-let isRtl = false;
 
 function sleep(ms) {
     return new Promise((resolve) => setTimeout(resolve, ms));
@@ -80,6 +99,96 @@ function getStringDescriptor(usbDev, index) {
     return new Promise((resolve, reject) => {
         rawUsbDevice(usbDev).getStringDescriptor(index, (err, value) => (err ? reject(err) : resolve(value)));
     });
+}
+
+async function expectStall(transfer) {
+    let error = null;
+    try {
+        await transfer;
+    } catch (err) {
+        error = err;
+    }
+    expect(error, 'expected the request to be stalled').to.exist;
+    expect(error.code, error.message).to.equal('EPIPE');
+}
+
+// DFU interface alternate settings and wTransferSize from the DFU functional
+// descriptor, which follows the last alternate setting
+function parseDfuInterface(conf) {
+    const alts = [];
+    let transferSize = null;
+    for (const iface of conf.interfaces) {
+        for (const alt of iface) {
+            if (alt.bInterfaceClass !== DFU_INTERFACE_CLASS || alt.bInterfaceSubClass !== DFU_INTERFACE_SUBCLASS) {
+                continue;
+            }
+            alts.push(alt);
+            const extra = alt.extra || Buffer.alloc(0);
+            for (let offs = 0; offs + 7 <= extra.length && extra[offs] > 0; offs += extra[offs]) {
+                if (extra[offs + 1] === DFU_FUNCTIONAL_DESCRIPTOR_TYPE) {
+                    transferSize = extra.readUInt16LE(offs + 5); // wTransferSize
+                }
+            }
+        }
+    }
+    return { alts, transferSize };
+}
+
+async function dfuGetStatus(raw, iface) {
+    const data = await raw.controlTransfer({ bmRequestType: 0xa1, bRequest: DFU_GETSTATUS, wIndex: iface, length: 6 });
+    expect(data.length).to.equal(6);
+    return { status: data.readUInt8(0) /* bStatus */, state: data.readUInt8(4) /* bState */ };
+}
+
+async function expectDfuErrorAndClear(raw, iface) {
+    expect(await dfuGetStatus(raw, iface)).to.deep.equal({ status: DFU_STATUS_ERR_UNKNOWN, state: DFU_STATE_ERROR });
+    await raw.controlTransfer({ bmRequestType: 0x21, bRequest: DFU_CLRSTATUS, wIndex: iface });
+    expect(await dfuGetStatus(raw, iface)).to.deep.equal({ status: DFU_STATUS_OK, state: DFU_STATE_IDLE });
+}
+
+async function getRawStringDescriptor(raw, index) {
+    const data = await raw.controlTransfer({ bmRequestType: 0x80, bRequest: 0x06 /* GET_DESCRIPTOR */,
+        wValue: 0x0300 | index, wIndex: 0x0409, length: 255 });
+    expect(data.length).to.be.at.least(2);
+    expect(data.readUInt8(1)).to.equal(0x03); // bDescriptorType: string
+    return readUtf16Z(data, 2, Math.min(data.readUInt8(0), data.length) - 2);
+}
+
+async function leaveDfuMode() {
+    let dfuDev = null;
+    try {
+        dfuDev = await openDfuDevice(device.id, 30000);
+        device.setWillDetach(true);
+        await dfuDev.reset();
+    } catch (err) {
+        console.log(`Failed to leave DFU mode: ${err.message}`);
+    } finally {
+        if (dfuDev) {
+            await dfuDev.close();
+        }
+    }
+}
+
+// The vendor (control) interface is hardcoded to interface 2 on nRF52840 and
+// registered first (interface 0) on rtl872x, followed by the CDC comm/data
+// interface pair
+function findInterfaces(conf) {
+    const ifaces = {};
+    for (const alts of conf.interfaces) {
+        for (const iface of alts) {
+            if (iface.bAlternateSetting !== 0) {
+                continue;
+            }
+            if (iface.bInterfaceClass === 0xff && iface.bInterfaceSubClass === 0xff && iface.bInterfaceProtocol === 0xff) {
+                ifaces.control = iface;
+            } else if (iface.bInterfaceClass === 0x02) { // Communications
+                ifaces.cdcComm = iface;
+            } else if (iface.bInterfaceClass === 0x0a) { // CDC Data
+                ifaces.cdcData = iface;
+            }
+        }
+    }
+    return ifaces;
 }
 
 // Parses the service reply layout defined in usb_control_request_channel.cpp
@@ -143,7 +252,6 @@ before(function() {
         throw new Error('No device assigned to this test');
     }
     platformInfo = platformForName(device.platform.name);
-    isRtl = platformInfo.baseMcu === 'rtl872x';
     cdc = new UsbCdcPort(device.id);
 });
 
@@ -280,25 +388,12 @@ test('USB_08_DeviceDescriptor', async function() {
 test('USB_09_InterfaceLayout', async function() {
     const usbDev = await device.getUsbDevice();
     const conf = rawUsbDevice(usbDev).configDescriptor;
-    const byNumber = new Map();
-    for (const alts of conf.interfaces) {
-        for (const iface of alts) {
-            if (iface.bAlternateSetting === 0) {
-                byNumber.set(iface.bInterfaceNumber, iface);
-            }
-        }
-    }
-    const vendorIface = byNumber.get(isRtl ? 0 : 2);
-    const cdcCommIface = byNumber.get(isRtl ? 1 : 0);
-    const cdcDataIface = byNumber.get(isRtl ? 2 : 1);
-    expect(vendorIface, 'vendor control interface').to.exist;
-    expect(vendorIface.bInterfaceClass).to.equal(0xff);
-    expect(vendorIface.bInterfaceSubClass).to.equal(0xff);
-    expect(vendorIface.bInterfaceProtocol).to.equal(0xff);
-    expect(cdcCommIface, 'CDC communications interface').to.exist;
-    expect(cdcCommIface.bInterfaceClass).to.equal(0x02); // Communications
-    expect(cdcDataIface, 'CDC data interface').to.exist;
-    expect(cdcDataIface.bInterfaceClass).to.equal(0x0a); // CDC Data
+    const ifaces = findInterfaces(conf);
+    expect(ifaces.control, 'vendor control interface').to.exist;
+    expect(ifaces.cdcComm, 'CDC communications interface').to.exist;
+    expect(ifaces.cdcData, 'CDC data interface').to.exist;
+    const numbers = [ifaces.control, ifaces.cdcComm, ifaces.cdcData].map((iface) => iface.bInterfaceNumber);
+    expect(new Set(numbers).size).to.equal(3);
 });
 
 test('USB_10_MsftOsStringDescriptor', async function() {
@@ -314,6 +409,7 @@ test('USB_10_MsftOsStringDescriptor', async function() {
 
 test('USB_11_WcidCompatIdDescriptor', async function() {
     const usbDev = await device.getUsbDevice();
+    const controlIface = findInterfaces(rawUsbDevice(usbDev).configDescriptor).control.bInterfaceNumber;
     // Extended Compat ID OS descriptor: a 16-byte header followed by one
     // 24-byte function section (usbd_wcid.h)
     const data = await controlTransfer(usbDev, 0xc0, WCID_VENDOR_CODE, 0, 0x0004 /* Extended Compat ID */, 0x28);
@@ -323,7 +419,7 @@ test('USB_11_WcidCompatIdDescriptor', async function() {
     expect(data.readUInt16LE(6)).to.equal(0x0004); // wIndex
     expect(data.readUInt8(8)).to.equal(1); // bCount, followed by 7 reserved bytes
     const func = data.subarray(16); // The single function section
-    expect(func.readUInt8(0)).to.equal(isRtl ? 0 : 2); // bFirstInterfaceNumber (the vendor control interface)
+    expect(func.readUInt8(0)).to.equal(controlIface); // bFirstInterfaceNumber
     expect(readAsciiZ(func, 2, 8)).to.equal('WINUSB'); // compatibleID
     expect(readAsciiZ(func, 10, 8)).to.equal(''); // subCompatibleID
 
@@ -333,7 +429,7 @@ test('USB_11_WcidCompatIdDescriptor', async function() {
     // to route, so verify opportunistically
     let props = null;
     try {
-        props = await controlTransfer(usbDev, 0xc1, WCID_VENDOR_CODE, isRtl ? 0 : 2, 0x0005 /* Extended Properties */, 0x92);
+        props = await controlTransfer(usbDev, 0xc1, WCID_VENDOR_CODE, controlIface, WCID_EXT_PROPERTIES, 0x92);
     } catch (err) {
         console.log(`Skipping extended properties descriptor check: ${err.message}`);
         return;
@@ -390,7 +486,7 @@ test('USB_15_HostBusResetRecovery', async function() {
             // re-attach its whole USB stack, invalidating the handle
             console.log(`Bus reset ${i}: ${err.message}`);
         }
-        await sleep(isRtl ? 2000 : 500);
+        await sleep(BUS_RESET_SETTLE_TIME);
     }
     await recoverControlChannel();
 });
@@ -435,18 +531,7 @@ test('USB_18_StringDescriptors', async function() {
     const configuration = await getStringDescriptor(usbDev, 4);
     expect(configuration).to.be.a('string').that.is.not.empty;
 
-    let vendorIface = null;
-    for (const alts of conf.interfaces) {
-        for (const iface of alts) {
-            if (iface.bAlternateSetting === 0 && iface.bInterfaceClass === 0xff) {
-                vendorIface = iface;
-                break;
-            }
-        }
-        if (vendorIface) {
-            break;
-        }
-    }
+    const vendorIface = findInterfaces(conf).control;
     expect(vendorIface, 'vendor control interface').to.exist;
     expect(vendorIface.iInterface).to.be.above(0);
     const controlInterface = await getStringDescriptor(usbDev, vendorIface.iInterface);
@@ -459,4 +544,106 @@ test('USB_18_StringDescriptors', async function() {
         rejected = true;
     }
     expect(rejected).to.be.true;
+});
+
+test('USB_19_WcidExtPropertiesOtherInterface', async function() {
+    const usbDev = await device.getUsbDevice();
+    const raw = rawUsbDevice(usbDev);
+    const cdcCommIface = findInterfaces(raw.configDescriptor).cdcComm.bInterfaceNumber;
+    // An Extended Properties request for an interface other than the vendor control interface
+    // is either stalled or answered with at most one zero-filled EP0 packet
+    let data = null;
+    try {
+        data = await controlTransfer(usbDev, 0xc1, WCID_VENDOR_CODE, cdcCommIface, WCID_EXT_PROPERTIES, 4096);
+    } catch (err) {
+        expect(err.message).to.equal('LIBUSB_TRANSFER_STALL');
+        return;
+    }
+    expect(data.length).to.be.at.most(raw.deviceDescriptor.bMaxPacketSize0);
+    expect(data.every((b) => b === 0)).to.be.true;
+});
+
+test('USB_20_DfuRequests', async function() {
+    if (!UsbfsDevice.isSupported()) {
+        this.skip();
+    }
+    const usbDev = await device.getUsbDevice();
+    await usbDev.enterDfuMode();
+    await usbDev.close();
+
+    let raw = null;
+    try {
+        const dfuDev = await openDfuDevice(device.id);
+        const dfuUsbDev = rawUsbDevice(dfuDev);
+        const desc = dfuUsbDev.deviceDescriptor;
+        const { alts, transferSize } = parseDfuInterface(dfuUsbDev.configDescriptor);
+        raw = new UsbfsDevice(dfuUsbDev.busNumber, dfuUsbDev.deviceAddress);
+        await dfuDev.close();
+
+        expect(desc.idVendor).to.equal(Number.parseInt(platformInfo.dfu.vendorId, 16));
+        expect(desc.idProduct).to.equal(Number.parseInt(platformInfo.dfu.productId, 16));
+        const altSettings = alts.map((alt) => alt.bAlternateSetting);
+        for (const storage of platformInfo.dfu.storage) {
+            expect(altSettings, `${storage.type} alternate setting`).to.include(storage.alt);
+        }
+        expect(transferSize).to.be.a('number').that.is.above(0);
+        const iface = alts[0].bInterfaceNumber;
+        raw.open();
+        raw.claimInterface(iface);
+        expect(await dfuGetStatus(raw, iface)).to.deep.equal({ status: DFU_STATUS_OK, state: DFU_STATE_IDLE });
+
+        // DFU_UPLOAD with wBlockNum 0 returns the supported DfuSe commands
+        const commands = await raw.controlTransfer({ bmRequestType: 0xa1, bRequest: DFU_UPLOAD, wValue: 0, wIndex: iface,
+            length: transferSize });
+        expect([...commands.subarray(0, 3)]).to.deep.equal([DFUSE_COMMAND_GET_COMMAND, DFUSE_COMMAND_SET_ADDRESS_POINTER,
+            DFUSE_COMMAND_ERASE]);
+        expect(await dfuGetStatus(raw, iface)).to.deep.equal({ status: DFU_STATUS_OK, state: DFU_STATE_IDLE });
+
+        // DFU_UPLOAD and DFU_DNLOAD with wLength above wTransferSize
+        for (const wLength of [transferSize + 1, 0xffff]) {
+            await expectStall(raw.controlTransfer({ bmRequestType: 0xa1, bRequest: DFU_UPLOAD, wValue: 0, wIndex: iface,
+                length: wLength }));
+            await expectDfuErrorAndClear(raw, iface);
+            await expectStall(raw.controlTransfer({ bmRequestType: 0x21, bRequest: DFU_DNLOAD, wValue: 0, wIndex: iface,
+                data: Buffer.alloc(wLength) }));
+            await expectDfuErrorAndClear(raw, iface);
+        }
+
+        // MS OS descriptor replies are as long as the descriptor, not wLength
+        const compatId = await raw.controlTransfer({ bmRequestType: 0xc0, bRequest: WCID_VENDOR_CODE,
+            wIndex: WCID_EXT_COMPAT_ID, length: transferSize });
+        expect(compatId.length).to.be.at.least(16).and.below(transferSize);
+        expect(compatId.readUInt32LE(0)).to.equal(compatId.length); // dwLength
+        const props = await raw.controlTransfer({ bmRequestType: 0xc1, bRequest: WCID_VENDOR_CODE, wValue: iface,
+            wIndex: WCID_EXT_PROPERTIES, length: transferSize });
+        expect(props.length).to.be.at.least(10).and.below(transferSize);
+        expect(props.readUInt32LE(0)).to.equal(props.length); // dwLength
+        const dummy = await raw.controlTransfer({ bmRequestType: 0xc1, bRequest: WCID_VENDOR_CODE, wValue: iface + 1,
+            wIndex: WCID_EXT_PROPERTIES, length: transferSize });
+        expect(dummy.length).to.equal(WCID_EXT_PROPERTIES_DUMMY_SIZE);
+        expect(dummy.every((b) => b === 0)).to.be.true;
+
+        // Each alternate setting has a DfuSe memory layout string, and there
+        // is no string right after the last one
+        let lastIndex = 0;
+        for (const alt of alts) {
+            expect(alt.iInterface).to.be.above(0);
+            const name = await getRawStringDescriptor(raw, alt.iInterface);
+            expect(name.startsWith('@'), `alt ${alt.bAlternateSetting}: "${name}"`).to.be.true;
+            lastIndex = Math.max(lastIndex, alt.iInterface);
+        }
+        await expectStall(getRawStringDescriptor(raw, lastIndex + 1));
+        expect(await dfuGetStatus(raw, iface)).to.deep.equal({ status: DFU_STATUS_OK, state: DFU_STATE_IDLE });
+    } finally {
+        if (raw) {
+            raw.close();
+        }
+        await leaveDfuMode();
+    }
+});
+
+test('USB_21_ControlChannelAfterDfu', async function() {
+    const usbDev = await recoverControlChannel();
+    expect(await usbDev.getDeviceMode()).to.equal('NORMAL');
+    await systemEcho(usbDev, echoPayload(512, 21));
 });

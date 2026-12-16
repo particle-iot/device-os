@@ -7,6 +7,7 @@
     "binary-version-reader": "^4.0.2",
     "chai-exclude": "^2.1.0",
     "jsonc-parser": "^3.3.1",
+    "koffi": "^3.5.0",
     "lodash": "^4.17.23",
     "particle-api-js": "^11.1.4",
     "particle-usb": "^4.2.0",
