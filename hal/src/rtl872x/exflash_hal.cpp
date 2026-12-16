@@ -115,24 +115,40 @@ public:
         }
     }
 
-private:
-    bool isEncryptedRegion(uint32_t address) {
+    static void init() {
+        if ((HAL_READ32(SYSTEM_CTRL_BASE_LP, REG_SYS_EFUSE_SYSCFG3) & BIT_SYS_FLASH_ENCRYPT_EN) == 0) {
+            part1Encrypted_ = 0;
+            return;
+        }
         uint8_t userEfuse0 = 0xFF;
         EFUSE_PMAP_READ8(0, USER_KEY_0_EFUSE_ADDRESS, &userEfuse0, L25EOUTVOLTAGE);
-        bool part1_encryption_enabled = !(userEfuse0 & PART1_ENCRYPTED_BIT);
+        part1Encrypted_ = !(userEfuse0 & PART1_ENCRYPTED_BIT);
+    }
 
+private:
+    static bool isPart1Encrypted() {
+        if (part1Encrypted_ < 0) {
+            init();
+        }
+        return part1Encrypted_;
+    }
+
+    bool isEncryptedRegion(uint32_t address) {
         if (address >= KM0_MBR_START_ADDRESS && address < (KM0_MBR_START_ADDRESS + KM0_MBR_IMAGE_SIZE) /* MBR */) {
             return true;
-        } else if (part1_encryption_enabled && (address >= KM0_PART1_START_ADDRESS && address < (KM0_PART1_START_ADDRESS + KM0_PART1_IMAGE_SIZE)) /* part1 */) {
-            return true;
+        } else if ((address >= KM0_PART1_START_ADDRESS && address < (KM0_PART1_START_ADDRESS + KM0_PART1_IMAGE_SIZE)) /* part1 */) {
+            return isPart1Encrypted();
         }
 
         return false;
     }
 
+    static int8_t part1Encrypted_;
     bool enabled_ = false;
     int interruptState_ = 0;
 };
+
+int8_t RsipIfRequired::part1Encrypted_ = -1;
 
 #define RTK_SPIC_FIFO_SIZE                  64
 #define RTK_SPIC_FIFO_HALF_SIZE             (RTK_SPIC_FIFO_SIZE / 2)
@@ -563,6 +579,7 @@ static int perform_write(uintptr_t addr, const uint8_t* data, size_t size) {
 int hal_exflash_init(void) {
     // ExFlashLock lk;
     // FLASH_ClockSwitch(BIT_SHIFT_FLASH_CLK_XTAL, _FALSE);
+    RsipIfRequired::init();
     return SYSTEM_ERROR_NONE;
 }
 

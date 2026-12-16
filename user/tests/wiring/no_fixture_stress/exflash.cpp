@@ -337,6 +337,70 @@ test(EXFLASH_06_rtl872x_threads_preempting_flash_reads_run_with_mpu_enabled) {
     assertEqual((unsigned)check.mpuDisabled, 0u);
 }
 
+namespace {
+
+const system_tick_t EFUSE_CHECK_DURATION = 10000;
+
+struct EfuseCheck {
+    hal_storage_id storage;
+    uintptr_t addr;
+    std::atomic_bool exit{false};
+    std::atomic<unsigned> reads{0};
+};
+
+bool sameHardwareInfo(const SystemHardwareInfo& a, const SystemHardwareInfo& b) {
+    return a.isValid() == b.isValid() && a.revision() == b.revision() && a.model() == b.model() &&
+            a.variant() == b.variant() && a.featureFlags() == b.featureFlags() && a.ncp() == b.ncp();
+}
+
+} // anonymous
+
+test(EXFLASH_07_rtl872x_concurrent_flash_reads_do_not_corrupt_efuse_reads) {
+    auto [storage, addr] = getOtaStorage();
+    EfuseCheck check;
+    check.storage = storage;
+    check.addr = addr;
+    assertNotEqual(check.addr, (uintptr_t)0);
+
+    const auto hwInfo = System.hardwareInfo();
+    const auto deviceId = System.deviceID();
+    assertTrue(hwInfo.isValid());
+    assertEqual(deviceId.length(), (unsigned)HAL_DEVICE_ID_SIZE * 2);
+
+    Thread* reader = nullptr;
+    SCOPE_GUARD({
+        check.exit = true;
+        if (reader) {
+            reader->join();
+            delete reader;
+        }
+    });
+
+    reader = new Thread("reader", [](void* param) -> os_thread_return_t {
+        auto& check = *static_cast<EfuseCheck*>(param);
+        uint32_t word = 0;
+        while (!check.exit) {
+            if (hal_storage_read(check.storage, check.addr, (uint8_t*)&word, sizeof(word)) == (int)sizeof(word)) {
+                ++check.reads;
+            }
+        }
+    }, &check, OS_THREAD_PRIORITY_DEFAULT);
+    assertTrue(reader);
+
+    unsigned checks = 0;
+    unsigned mismatches = 0;
+    for (system_tick_t begin = millis(); millis() - begin < EFUSE_CHECK_DURATION; ++checks) {
+        if (!sameHardwareInfo(System.hardwareInfo(), hwInfo) || System.deviceID() != deviceId) {
+            ++mismatches;
+        }
+    }
+    check.exit = true;
+
+    assertMore((unsigned)check.reads, 0u);
+    assertMore(checks, 0u);
+    assertEqual(mismatches, 0u);
+}
+
 #endif // HAL_PLATFORM_RTL872X
 
 test(EXFLASH_03_aligned_and_unaligned_writes_from_internal_flash_work) {
