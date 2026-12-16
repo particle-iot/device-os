@@ -1,7 +1,10 @@
 #include "spark_wiring_constants.h"
 #include "application.h"
 #include "unit-test/unit-test.h"
+#include <algorithm>
 #include <array>
+#include <atomic>
+#include <vector>
 #include <stdlib.h>
 
 bool rand_value_set = false;
@@ -80,4 +83,60 @@ test(RANDOM_08_negative_range_values_are_within_range) {
 
 test(RANDOM_09_zero_crossing_range_values_are_within_range) {
     assertRandomRange(-10,10, 1000);
+}
+
+namespace {
+
+const size_t SEED_ONE_SEQUENCE_SIZE = 1000;
+
+std::vector<int> seedOneSequence() {
+    std::vector<int> seq;
+    Thread th("seed_one", [&seq]() {
+        srand(1);
+        for (size_t i = 0; i < SEED_ONE_SEQUENCE_SIZE; ++i) {
+            seq.push_back(rand());
+        }
+    });
+    th.join();
+    return seq;
+}
+
+bool isInSequence(const std::vector<int>& seq, int value) {
+    return std::find(seq.begin(), seq.end(), value) != seq.end();
+}
+
+int firstRandInNewThread() {
+    int value = 0;
+    Thread th("first_rand", [&value]() {
+        value = rand();
+    });
+    th.join();
+    return value;
+}
+
+} // anonymous
+
+test(RANDOM_10_new_threads_are_seeded) {
+    const auto seq = seedOneSequence();
+    const int a = firstRandInNewThread();
+    const int b = firstRandInNewThread();
+    assertFalse(isInSequence(seq, a));
+    assertFalse(isInSequence(seq, b));
+    assertNotEqual(a, b);
+}
+
+test(RANDOM_11_timer_thread_is_seeded) {
+    const auto seq = seedOneSequence();
+    std::atomic<bool> done(false);
+    int value = 0;
+    Timer t(1, [&done, &value]() {
+        value = rand();
+        done = true;
+    }, true);
+    assertTrue(t.start());
+    for (const auto start = millis(); !done && millis() - start < 1000;) {
+        delay(1);
+    }
+    assertTrue(done);
+    assertFalse(isInSequence(seq, value));
 }

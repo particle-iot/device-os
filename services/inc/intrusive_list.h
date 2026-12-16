@@ -28,7 +28,7 @@ class IntrusiveList {
 public:
     typedef ItemT ItemType;
 
-    IntrusiveList() :
+    constexpr IntrusiveList() :
             front_(nullptr) {
     }
 
