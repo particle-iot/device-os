@@ -673,30 +673,32 @@ int QuectelNcpClient::requestIdle(bool idle) {
     const NcpClientLock lock(this);
     CHECK_TRUE(ncpState_ == NcpState::ON, SYSTEM_ERROR_INVALID_STATE);
     if (idle) {
-        if (idleRequested_) {
-            return SYSTEM_ERROR_NONE;
-        }
+        idleRequested_ = true;
         if (connState_ == NcpConnectionState::IDLE || connState_ == NcpConnectionState::BACKOFF) {
             return SYSTEM_ERROR_NONE;
         }
-        CHECK(checkParser());
-        // Radio off, SIM powered: the eUICC stays reachable for APDUs
-        const int r = CHECK_PARSER(setModuleFunctionality(CellularFunctionality::AIRPLANE, true /* check */));
+        NAMED_SCOPE_GUARD(idleGuard, {
+            idleRequested_ = false;
+        });
+        int r = SYSTEM_ERROR_UNKNOWN;
+        for (int i = 0; i < 2 && r != AtResponse::OK; i++) {
+            CHECK(checkParser());
+            r = setModuleFunctionality(CellularFunctionality::AIRPLANE, false /* check */);
+        }
         CHECK_TRUE(r == AtResponse::OK, SYSTEM_ERROR_UNKNOWN);
-        idleRequested_ = true;
+        idleGuard.dismiss();
         resetRegistrationState();
         LOG(INFO, "Entering IDLE on request");
         connectionState(NcpConnectionState::IDLE);
         return SYSTEM_ERROR_NONE;
     }
-    if (!idleRequested_) {
-        return SYSTEM_ERROR_NONE;
-    }
-    idleRequested_ = false;
-    if (connState_ == NcpConnectionState::IDLE) {
-        LOG(INFO, "Leaving IDLE on request");
-        resetRegistrationState();
-        connectionState(NcpConnectionState::DISCONNECTED);
+    if (idleRequested_) {
+        idleRequested_ = false;
+        if (connState_ == NcpConnectionState::IDLE) {
+            LOG(INFO, "Leaving IDLE on request");
+            resetRegistrationState();
+            connectionState(NcpConnectionState::DISCONNECTED);
+        }
     }
     return SYSTEM_ERROR_NONE;
 }
@@ -1176,11 +1178,12 @@ int QuectelNcpClient::checkParser() {
     // sitting there for their whole timeout, so everything coming through here waits it out.
     apduWaitForSettle();
     if (ready_ && parserError_ != 0) {
-        const int r = parser_.execCommand(1000, "AT");
-        if (r == AtResponse::OK) {
+        // The command that timed out may have left half a line in the parser, which would take
+        // our AT echo as the rest of that line. Start from a clean line.
+        parser_.reset();
+        ready_ = waitAtResponse(3000) == 0;
+        if (ready_) {
             parserError_ = 0;
-        } else {
-            ready_ = false;
         }
     }
     CHECK(waitReady());
@@ -1363,7 +1366,7 @@ int QuectelNcpClient::setupBands() {
                 CHECK_PARSER_OK(parser_.execCommand("AT+QCFG=\"band\",%s,%s,%s,%s,1", qbandGsmStr, (const char*)envPreferredBands.toString(), qbandCatNbStr, qbandNtnStr));
             }
 
-            CHECK_PARSER_OK(setModuleFunctionality(CellularFunctionality::FULL, false /* check */));
+            CHECK_PARSER_OK(setModuleFunctionality(radioFunctionality(), false /* check */));
         }
     }
 
@@ -1698,10 +1701,11 @@ int QuectelNcpClient::initReady(ModemState state) {
         restoredStage_ = 0;
     }
 
-    // Set modem full functionality
+    // Set modem full functionality, unless the radio is meant to stay off
     int r = AtResponse::OK;
+    const auto cfun = radioFunctionality();
     for (int x = 0; x < QUECTEL_CFUN_MAX_ATTEMPTS; x++) {
-        int r = setModuleFunctionality(CellularFunctionality::FULL, true /* check */);
+        r = setModuleFunctionality(cfun, true /* check */);
         if (r == AtResponse::OK) {
             break;
         }
@@ -2008,6 +2012,14 @@ int QuectelNcpClient::getModuleFunctionality() {
     CHECK_PARSER_OK(resp.readResult());
     CHECK_TRUE(r == 1, SYSTEM_ERROR_AT_RESPONSE_UNEXPECTED);
     return curVal;
+}
+
+// What CFUN a re-init or a band change should leave the modem at
+CellularFunctionality QuectelNcpClient::radioFunctionality() const {
+    if (idleRequested_ || connState_ == NcpConnectionState::IDLE) {
+        return CellularFunctionality::AIRPLANE;
+    }
+    return CellularFunctionality::FULL;
 }
 
 int QuectelNcpClient::setModuleFunctionality(CellularFunctionality cfun, bool check) {
@@ -3061,7 +3073,7 @@ int QuectelNcpClient::processEventsImpl() {
         // Nothing below may run while in BACKOFF
         const system_tick_t now = millis();
         if (!backoff_.inCooldown(now)) {
-            if (apduChannel_ > 0) {
+            if (apduChannel_ > 0 || idleRequested_) {
                 // Starting the next window power cycles the modem, see registrationFailed()
                 return SYSTEM_ERROR_NONE;
             }
