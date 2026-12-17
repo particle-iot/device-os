@@ -22,6 +22,8 @@ const CTRL_REQUEST_DIAGNOSTIC_INFO = 100;
 const PARTICLE_BREQUEST = 0x50;
 const SERVICE_INIT = 1;
 const SERVICE_CHECK = 2;
+const SERVICE_SEND = 3;
+const SERVICE_RECV = 4;
 const SERVICE_RESET = 5;
 const SERVICE_MIN_WLENGTH = 64;
 const STATUS_OK = 0;
@@ -109,7 +111,8 @@ async function expectStall(transfer) {
         error = err;
     }
     expect(error, 'expected the request to be stalled').to.exist;
-    expect(error.code, error.message).to.equal('EPIPE');
+    const stalled = error.code === 'EPIPE' /* usbfs */ || error.message === 'LIBUSB_TRANSFER_STALL';
+    expect(stalled, error.message).to.be.true;
 }
 
 // DFU interface alternate settings and wTransferSize from the DFU functional
@@ -210,6 +213,16 @@ function parseServiceReply(data) {
     if (rep.flags & 0x08) { // RESULT
         rep.result = data.readInt32LE(offs);
         offs += 4;
+    }
+    return rep;
+}
+
+async function waitServiceRequest(usbDev, id, rep, timeout = 5000) {
+    const deadline = Date.now() + timeout;
+    while (rep.status === STATUS_PENDING) {
+        expect(Date.now()).to.be.below(deadline);
+        await sleep(100);
+        rep = parseServiceReply(await controlTransfer(usbDev, 0xc0, SERVICE_CHECK, 0, id, SERVICE_MIN_WLENGTH));
     }
     return rep;
 }
@@ -359,12 +372,7 @@ test('USB_07_ServiceRequestCancellation', async function() {
     const id = rep.id;
     try {
         // Wait for the asynchronous buffer allocation to complete
-        const deadline = Date.now() + 5000;
-        while (rep.status === STATUS_PENDING) {
-            expect(Date.now()).to.be.below(deadline);
-            await sleep(100);
-            rep = parseServiceReply(await controlTransfer(usbDev, 0xc0, SERVICE_CHECK, 0, id, SERVICE_MIN_WLENGTH));
-        }
+        rep = await waitServiceRequest(usbDev, id, rep);
         expect(rep.status).to.equal(STATUS_OK);
     } finally {
         // Always cancel so a failure does not leak one of the 4 request slots
@@ -646,4 +654,46 @@ test('USB_21_ControlChannelAfterDfu', async function() {
     const usbDev = await recoverControlChannel();
     expect(await usbDev.getDeviceMode()).to.equal('NORMAL');
     await systemEcho(usbDev, echoPayload(512, 21));
+});
+
+test('USB_22_ServiceRequestDirection', async function() {
+    const usbDev = await device.getUsbDevice();
+    const payload = Buffer.from(echoPayload(SERVICE_MIN_WLENGTH * 2, 22));
+    let rep = parseServiceReply(await controlTransfer(usbDev, 0xc0, SERVICE_INIT, payload.length, CTRL_REQUEST_ECHO,
+        SERVICE_MIN_WLENGTH));
+    expect(rep.status).to.be.oneOf([STATUS_OK, STATUS_PENDING]);
+    const id = rep.id;
+    let done = false;
+    try {
+        rep = await waitServiceRequest(usbDev, id, rep);
+        expect(rep.status).to.equal(STATUS_OK);
+        // SEND is host-to-device only
+        for (const wLength of [payload.length, SERVICE_MIN_WLENGTH]) {
+            await expectStall(controlTransfer(usbDev, 0xc0, SERVICE_SEND, 0, id, wLength));
+        }
+        await controlTransfer(usbDev, 0x40, SERVICE_SEND, 0, id, payload);
+        rep = parseServiceReply(await controlTransfer(usbDev, 0xc0, SERVICE_CHECK, 0, id, SERVICE_MIN_WLENGTH));
+        rep = await waitServiceRequest(usbDev, id, rep, 30000);
+        expect(rep.status).to.equal(STATUS_OK);
+        expect(rep.result).to.equal(0);
+        expect(rep.size).to.equal(payload.length);
+        // RECV is device-to-host only. Up to SERVICE_MIN_WLENGTH bytes the HAL receives the data
+        // stage before passing the request to the channel, so the request is not stalled
+        await expectStall(controlTransfer(usbDev, 0x40, SERVICE_RECV, 0, id, Buffer.alloc(payload.length)));
+        try {
+            await controlTransfer(usbDev, 0x40, SERVICE_RECV, 0, id, Buffer.alloc(SERVICE_MIN_WLENGTH));
+        } catch (err) {
+            expect(err.message).to.equal('LIBUSB_TRANSFER_STALL');
+        }
+        const data = await controlTransfer(usbDev, 0xc0, SERVICE_RECV, 0, id, payload.length);
+        done = true;
+        expect(data.equals(payload)).to.be.true;
+    } finally {
+        if (!done) {
+            await controlTransfer(usbDev, 0xc0, SERVICE_RESET, 0, id, SERVICE_MIN_WLENGTH);
+        }
+    }
+    rep = parseServiceReply(await controlTransfer(usbDev, 0xc0, SERVICE_CHECK, 0, id, SERVICE_MIN_WLENGTH));
+    expect(rep.status).to.equal(STATUS_NOT_FOUND);
+    await systemEcho(usbDev, echoPayload(512, 22));
 });

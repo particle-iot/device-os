@@ -98,3 +98,6 @@ test(USB_20_DfuRequests) {
 
 test(USB_21_ControlChannelAfterDfu) {
 }
+
+test(USB_22_ServiceRequestDirection) {
+}
