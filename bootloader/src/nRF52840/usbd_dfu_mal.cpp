@@ -41,7 +41,7 @@ bool inServiceMode() {
     return false;
 }
 
-volatile bool s_systemRegionProtected = false;
+volatile bool s_systemRegionProtected = true;
 
 } /* anonymous */
 
@@ -88,7 +88,10 @@ int InternalFlashMal::write(const uint8_t* buf, uintptr_t addr, size_t len) {
         return 1;
     }
 
-    if (inServiceMode() && addr >= (uintptr_t)&platform_system_part1_flash_start && addr < (uintptr_t)&platform_system_part1_flash_end) {
+    if (inServiceMode() && addr < (uintptr_t)&platform_system_part1_flash_end && addr + len > (uintptr_t)&platform_system_part1_flash_start) {
+        if (addr < (uintptr_t)&platform_system_part1_flash_start) {
+            return SYSTEM_ERROR_PROTECTED;
+        }
         // Within part1 region
         if ((addr == (uintptr_t)&platform_system_part1_flash_start || addr == (uintptr_t)&platform_system_part1_flash_start_legacy)) {
             s_systemRegionProtected = true;
@@ -254,7 +257,7 @@ bool ExternalFlashMal::validate(uintptr_t addr, size_t len) {
 #pragma GCC diagnostic pop
     {
         // Deny OTA region access while in Service Mode
-        if ((addr >= EXTERNAL_FLASH_OTA_ADDRESS && addr < (EXTERNAL_FLASH_OTA_ADDRESS + EXTERNAL_FLASH_OTA_LENGTH)) &&
+        if ((addr < (EXTERNAL_FLASH_OTA_ADDRESS + EXTERNAL_FLASH_OTA_LENGTH) && (addr >= EXTERNAL_FLASH_OTA_ADDRESS || end > EXTERNAL_FLASH_OTA_ADDRESS)) &&
                 inServiceMode()) {
             return false;
         }

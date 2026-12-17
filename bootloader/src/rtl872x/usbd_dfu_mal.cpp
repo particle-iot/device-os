@@ -38,7 +38,7 @@ bool inServiceMode() {
     return false;
 }
 
-volatile bool s_systemRegionProtected = false;
+volatile bool s_systemRegionProtected = true;
 
 } /* anonymous */
 
@@ -67,7 +67,7 @@ bool InternalFlashMal::validate(uintptr_t addr, size_t len) {
             // XXX: move these constants/calculations somewhere else. core_hal.c does the same too.
             uintptr_t otaStart = (uintptr_t)&platform_system_part1_flash_start + 0x180000 /* max system-part1 size */ + 0x120000 /* asset fs max size */;
             uintptr_t otaEnd = otaStart + 0x180000;
-            if (addr >= otaStart && addr < otaEnd) {
+            if (addr < otaEnd && (addr >= otaStart || end > otaStart)) {
                 return false;
             }
         }
@@ -91,7 +91,10 @@ int InternalFlashMal::write(const uint8_t* buf, uintptr_t addr, size_t len) {
         return 1;
     }
 
-    if (inServiceMode() && addr >= (uintptr_t)&platform_system_part1_flash_start && addr < (uintptr_t)&platform_system_part1_flash_end) {
+    if (inServiceMode() && addr < (uintptr_t)&platform_system_part1_flash_end && addr + len > (uintptr_t)&platform_system_part1_flash_start) {
+        if (addr < (uintptr_t)&platform_system_part1_flash_start) {
+            return SYSTEM_ERROR_PROTECTED;
+        }
         // Within part1 region
         if (addr == (uintptr_t)&platform_system_part1_flash_start) {
             s_systemRegionProtected = true;
