@@ -9,6 +9,18 @@
 
 #define PARTICLE_GTHREAD_INCLUDED 1
 
+/*
+ * The toolchain is built with --disable-threads, so libstdc++ never defines __GTHREADS
+ * on its own. _GLIBCXX_HAS_GTHREADS (set in concurrent_hal.h) only enables the threading
+ * API (std::mutex, std::thread etc). Internally libstdc++ checks __GTHREADS and
+ * __gthread_active_p() instead to decide whether to use atomics and locks, e.g. for
+ * std::shared_ptr/std::weak_ptr reference counts. Previously this file defined neither,
+ * so shared_ptr reference counts were updated non-atomically on all platforms.
+ * std::_Sp_locker is implemented in hal/shared/cxx_abi.cpp (system part) and
+ * modules/shared/<platform>/inc/user-part/newlib_stubs.inc (user part).
+ */
+#define __GTHREADS 1
+
 #ifdef __cplusplus
 
 #include <atomic>
@@ -25,10 +37,12 @@ typedef std::atomic<__gthread_once_state_t> __gthread_once_t;
 
 #define _GLIBCXX_UNUSED __attribute__((unused))
 
+// Must return non-zero, otherwise libstdc++ takes the single-threaded code paths
+// even with __GTHREADS defined
 static inline int
 __gthread_active_p (void)
 {
-    return 0;
+    return 1;
 }
 
 extern "C" int __gthread_once (__gthread_once_t* once, void (*func) (void));

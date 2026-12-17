@@ -23,6 +23,7 @@
 #include "static_event_group.h"
 #include "concurrent_hal.h"
 #include <mutex>
+#include <memory>
 #include "unique_lock.h"
 
 /* __guard type is already defined in cxxabi_tweaks.h for each architecture */
@@ -33,6 +34,7 @@ namespace {
 /* Using a global recursive mutex, should be enough for our use-cases */
 StaticRecursiveMutex s_mutex;
 StaticEventGroup s_event_group;
+StaticRecursiveMutex s_spLockerMutex;
 
 struct __attribute__((packed)) guard_t {
     /* Normally this is:
@@ -138,3 +140,24 @@ void __cxa_pure_virtual() {
 }
 
 } // extern "C"
+
+namespace std {
+
+_Sp_locker::_Sp_locker(const void*) noexcept {
+    _M_key1 = os_scheduler_get_state(nullptr) != OS_SCHEDULER_STATE_NOT_STARTED;
+    if (_M_key1) {
+        s_spLockerMutex.lock();
+    }
+}
+
+_Sp_locker::_Sp_locker(const void* p1, const void*) noexcept
+        : _Sp_locker(p1) {
+}
+
+_Sp_locker::~_Sp_locker() {
+    if (_M_key1) {
+        s_spLockerMutex.unlock();
+    }
+}
+
+} // namespace std

@@ -6,6 +6,7 @@
 #include "unique_lock.h"
 
 #include <atomic>
+#include <memory>
 
 #if HAL_PLATFORM_FREERTOS
 #include <FreeRTOS.h>
@@ -715,6 +716,77 @@ test(THREAD_12_contended_function_local_static_initialization) {
     t.join();
     assertEqual(value, 42);
     assertEqual(slowInitThreadValue.load(), 42);
+}
+
+namespace {
+
+const system_tick_t SHARED_PTR_STRESS_DURATION = 2000;
+const int SHARED_PTR_EXTRA_REFS = 100;
+
+template<typename F>
+bool runOnTwoThreads(const F& fn) {
+    std::atomic<bool> stop(false);
+    auto body = [&stop, &fn]() {
+        while (!stop.load(std::memory_order_relaxed)) {
+            fn();
+        }
+    };
+    Thread t1("sp_stress1", body);
+    Thread t2("sp_stress2", body);
+    bool ok = t1.isValid() && t2.isValid();
+    if (ok) {
+        delay(SHARED_PTR_STRESS_DURATION);
+    }
+    stop = true;
+    t1.join();
+    t2.join();
+    return ok;
+}
+
+} // namespace
+
+test(THREAD_13_shared_ptr_uses_atomic_lock_policy) {
+    assertEqual((int)std::__default_lock_policy, (int)std::_S_atomic);
+}
+
+test(THREAD_14_shared_ptr_concurrent_copies_keep_use_count) {
+    auto ptr = std::make_shared<int>(0);
+    Vector<std::shared_ptr<int>> keep(SHARED_PTR_EXTRA_REFS, ptr);
+    assertEqual(keep.size(), SHARED_PTR_EXTRA_REFS);
+    assertTrue(runOnTwoThreads([&ptr]() {
+        auto copy = ptr;
+        asm volatile("" : : : "memory");
+    }));
+    assertEqual(ptr.use_count(), (long)SHARED_PTR_EXTRA_REFS + 1);
+}
+
+test(THREAD_15_weak_ptr_concurrent_lock_keeps_use_count) {
+    auto ptr = std::make_shared<int>(0);
+    Vector<std::shared_ptr<int>> keep(SHARED_PTR_EXTRA_REFS, ptr);
+    assertEqual(keep.size(), SHARED_PTR_EXTRA_REFS);
+    std::weak_ptr<int> weak = ptr;
+    assertTrue(runOnTwoThreads([&weak]() {
+        auto locked = weak.lock();
+        asm volatile("" : : : "memory");
+    }));
+    assertEqual(ptr.use_count(), (long)SHARED_PTR_EXTRA_REFS + 1);
+}
+
+test(THREAD_16_shared_ptr_concurrent_atomic_load_store) {
+    auto shared = std::make_shared<int>(0);
+    std::atomic<bool> bad(false);
+    assertTrue(runOnTwoThreads([&shared, &bad]() {
+        auto p = std::atomic_load(&shared);
+        if (!p || *p < 0) {
+            bad = true;
+            return;
+        }
+        std::atomic_store(&shared, std::make_shared<int>(*p + 1));
+    }));
+    assertFalse(bad.load());
+    auto last = std::atomic_load(&shared);
+    assertMore(*last, 0);
+    assertEqual(last.use_count(), 2L);
 }
 
 #endif // PLATFORM_THREADING

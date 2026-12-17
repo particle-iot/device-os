@@ -28,10 +28,10 @@
 #include <stdlib.h>
 #include <stdio.h>
 #include "debug.h"
+#include "concurrent_hal.h"
+#include <memory>
 
 void *__dso_handle;
-
-extern "C" {
 
 /*
  * Implement C++ new/delete operators using the heap
@@ -66,6 +66,8 @@ void operator delete[](void *p, size_t size)
 {
 	free(p);
 }
+
+extern "C" {
 
 /* Bare metal, no processes, so error */
 int _kill(int pid, int sig)
@@ -131,3 +133,38 @@ void __verbose_terminate_handler()
 }
 
 }
+
+namespace {
+
+os_mutex_recursive_t spLockerMutex() {
+    static os_mutex_recursive_t mutex = []() {
+        os_mutex_recursive_t m = nullptr;
+        int r = os_mutex_recursive_create(&m);
+        SPARK_ASSERT(r == 0 && m);
+        return m;
+    }();
+    return mutex;
+}
+
+} // namespace
+
+namespace std {
+
+_Sp_locker::_Sp_locker(const void*) noexcept {
+    _M_key1 = os_scheduler_get_state(nullptr) != OS_SCHEDULER_STATE_NOT_STARTED;
+    if (_M_key1) {
+        os_mutex_recursive_lock(spLockerMutex());
+    }
+}
+
+_Sp_locker::_Sp_locker(const void* p1, const void*) noexcept
+        : _Sp_locker(p1) {
+}
+
+_Sp_locker::~_Sp_locker() {
+    if (_M_key1) {
+        os_mutex_recursive_unlock(spLockerMutex());
+    }
+}
+
+} // namespace std
