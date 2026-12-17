@@ -114,7 +114,17 @@ function replaceModules(modules, newModules) {
 	return result;
 }
 
-async function findAdapterSerial(deviceId, { log = defaultLogger() } = {}) {
+/**
+ * Find the serial number of the debug adapter connected to a device.
+ *
+ * See `flashDeviceOs()` for how the adapter is determined.
+ *
+ * @param {string} deviceId Device ID.
+ * @param {object} [opts] Options.
+ * @param {Logger} [opts.log] Logger.
+ * @return {Promise<string>} Serial number of the adapter.
+ */
+async function findDebugAdapterSerial(deviceId, { log = defaultLogger() } = {}) {
 	let serial = process.env.DEVICE_OS_TEST_RUNNER_ADAPTER_SERIAL;
 	let adapterMapFile = process.env.DEVICE_OS_TEST_RUNNER_ADAPTER_MAP;
 	if (!serial && adapterMapFile) {
@@ -171,7 +181,7 @@ async function waitUntilReady(device, { timeout = DEFAULT_READY_TIMEOUT } = {}) 
 async function flashModules(device, modules, { adapterSerial, maxRetries = DEFAULT_FLASH_MAX_RETRIES, waitReady = true,
 		readyTimeout = DEFAULT_READY_TIMEOUT, tempDir, log = defaultLogger() }) {
 	if (!adapterSerial) {
-		adapterSerial = await findAdapterSerial(device.id, { log });
+		adapterSerial = await findDebugAdapterSerial(device.id, { log });
 	}
 	const openocd = new OpenOcdFlashInterface({ log });
 	await openocd.init();
@@ -306,6 +316,7 @@ async function flashTestDeviceOs(device, { app, ...opts } = {}) {
 }
 
 module.exports = {
+	findDebugAdapterSerial,
 	flashDeviceOs,
 	flashKnownGoodDeviceOs,
 	flashTestDeviceOs
