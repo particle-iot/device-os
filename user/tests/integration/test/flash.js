@@ -17,6 +17,9 @@ const READY_CHECK_INTERVAL = 2000;
 // Pending ModuleCache.getReleaseModules() calls by release version
 const pendingReleaseModules = new Map();
 
+// Serial numbers of the debug adapters by device ID
+const adapterSerials = new Map();
+
 // Directory for cached module binaries
 let cacheDir;
 
@@ -114,18 +117,13 @@ function replaceModules(modules, newModules) {
 	return result;
 }
 
-/**
- * Find the serial number of the debug adapter connected to a device.
- *
- * See `flashDeviceOs()` for how the adapter is determined.
- *
- * @param {string} deviceId Device ID.
- * @param {object} [opts] Options.
- * @param {Logger} [opts.log] Logger.
- * @return {Promise<string>} Serial number of the adapter.
- */
 async function findDebugAdapterSerial(deviceId, { log = defaultLogger() } = {}) {
-	let serial = process.env.DEVICE_OS_TEST_RUNNER_ADAPTER_SERIAL;
+	let serial = adapterSerials.get(deviceId);
+	if (serial) {
+		return serial;
+	}
+
+	serial = process.env.DEVICE_OS_TEST_RUNNER_ADAPTER_SERIAL;
 	let adapterMapFile = process.env.DEVICE_OS_TEST_RUNNER_ADAPTER_MAP;
 	if (!serial && adapterMapFile) {
 		let adapterMap = fs.readFileSync(adapterMapFile, 'utf8');
@@ -139,6 +137,7 @@ async function findDebugAdapterSerial(deviceId, { log = defaultLogger() } = {}) 
 		const adapters = await openocd.listDevices();
 		if (serial) {
 			if (adapters.some(adapter => adapter.serialNumber === serial)) {
+				adapterSerials.set(deviceId, serial);
 				return serial;
 			}
 		} else {
@@ -146,6 +145,7 @@ async function findDebugAdapterSerial(deviceId, { log = defaultLogger() } = {}) 
 				try {
 					await adapter.open();
 					if (adapter.id === deviceId) {
+						adapterSerials.set(deviceId, adapter.serialNumber);
 						return adapter.serialNumber;
 					}
 				} catch (_err) {
@@ -265,6 +265,7 @@ async function flashFromSource(device, source, { app, adapterSerial, maxRetries 
  * @param {number} [opts.maxRetries] Maximum number of times flashing is retried after an error.
  * @param {boolean} [opts.waitReady] Wait until the device can be opened via USB after flashing.
  * @param {number} [opts.readyTimeout] Timeout for `opts.waitReady` in milliseconds.
+ * @param {Logger} [opts.log] Logger.
  */
 async function flashDeviceOs(device, { version, ...opts } = {}) {
 	if (!version) {
@@ -315,9 +316,36 @@ async function flashTestDeviceOs(device, { app, ...opts } = {}) {
 	await flashFromSource(device, { path: releasePath }, { ...opts, app });
 }
 
+/**
+ * Check that a device can be flashed using the functions provided by this module.
+ *
+ * Throws an error if any of the following conditions is not met:
+ *
+ * - `DEVICE_OS_TEST_RUNNER_RELEASE` is set to a path that exists;
+ * - the path to the test application binary is known for the device;
+ * - a debug adapter connected to the device is found (see `flashDeviceOs()`).
+ *
+ * @param {object} device Device.
+ * @param {object} [opts] Options.
+ * @param {Logger} [opts.log] Logger.
+ */
+async function checkCanFlash(device, opts = {}) {
+	const releasePath = process.env.DEVICE_OS_TEST_RUNNER_RELEASE;
+	if (!releasePath) {
+		throw new Error('DEVICE_OS_TEST_RUNNER_RELEASE is not set');
+	}
+	if (!fs.existsSync(releasePath)) {
+		throw new Error(`Release under test not found: ${releasePath}`);
+	}
+	if (!device.testAppBinFile) {
+		throw new Error('Path to test application binary is missing');
+	}
+	await findDebugAdapterSerial(device.id, opts);
+}
+
 module.exports = {
-	findDebugAdapterSerial,
 	flashDeviceOs,
 	flashKnownGoodDeviceOs,
-	flashTestDeviceOs
+	flashTestDeviceOs,
+	checkCanFlash
 };

@@ -5,7 +5,7 @@ systemThread('enabled');
 
 const usb = require('particle-usb');
 const { platforms } = require('@particle/device-constants');
-const { findDebugAdapterSerial, flashDeviceOs, flashKnownGoodDeviceOs, flashTestDeviceOs } = require('../../test/flash');
+const { checkCanFlash, flashKnownGoodDeviceOs, flashTestDeviceOs } = require('../../test/flash');
 
 const { setTimeout: delay } = require('node:timers/promises');
 
@@ -16,8 +16,6 @@ let dumps = null;
 let deviceOnline = false;
 
 let currentDeviceOsVersion = null;
-
-let adapterSerial = null;
 
 async function openWithRetry(deviceId, opts) {
     let err = null;
@@ -43,7 +41,7 @@ before(async function() {
     });
 
     // Make sure the device can be recovered via the debugger before erasing its flash
-    adapterSerial = await findDebugAdapterSerial(device.id);
+    await checkCanFlash(device);
 });
 
 after(function() {
@@ -184,19 +182,11 @@ test('03_rollback_release', async function() {
     this.timeout(10 * 60 * 1000);
 
     console.log('Flashing known good release...');
-    await flashKnownGoodDeviceOs(device, { adapterSerial });
+    await flashKnownGoodDeviceOs(device);
     console.log('Device online with known good release');
 
-    if (process.env.DEVICE_OS_TEST_RUNNER_RELEASE) {
-        console.log(`Flashing current release from ${process.env.DEVICE_OS_TEST_RUNNER_RELEASE}...`);
-        await flashTestDeviceOs(device, { adapterSerial });
-    } else {
-        if (!currentDeviceOsVersion) {
-            throw new Error('No current Device OS version available');
-        }
-        console.log(`Flashing current release ${currentDeviceOsVersion}...`);
-        await flashDeviceOs(device, { version: currentDeviceOsVersion, app: device.testAppBinFile, adapterSerial });
-    }
+    console.log(`Flashing current release from ${process.env.DEVICE_OS_TEST_RUNNER_RELEASE}...`);
+    await flashTestDeviceOs(device);
     console.log('Device online with current release, rollback complete');
     deviceOnline = true;
 });
