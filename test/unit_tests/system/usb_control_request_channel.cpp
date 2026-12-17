@@ -78,6 +78,11 @@ public:
         return *this;
     }
 
+    ServiceRequest& reverseDirection() {
+        reverseDirection_ = true;
+        return *this;
+    }
+
     ServiceType serviceType() const {
         return serviceType_;
     }
@@ -90,6 +95,7 @@ private:
     ServiceType serviceType_;
     uint16_t id_, type_, size_;
     bool abandon_;
+    bool reverseDirection_;
 
     // Use Channel::serviceRequest() to construct instances of this class
     ServiceRequest(ServiceType type, Channel* channel) :
@@ -98,7 +104,8 @@ private:
             id_(USB_REQUEST_INVALID_ID),
             type_(0),
             size_(0),
-            abandon_(false) {
+            abandon_(false),
+            reverseDirection_(false) {
     }
 
     friend class Channel;
@@ -348,6 +355,9 @@ private:
             halReq.wIndex = req.id_;
             halReq.wLength = MIN_WLENGTH;
             break;
+        }
+        if (req.reverseDirection_) {
+            halReq.bmRequestType ^= 0x80;
         }
         Buffer buf;
         if (halReq.bmRequestType == UsbRequestType::HOST_TO_DEVICE) {
@@ -660,6 +670,20 @@ TEST_CASE("UsbControlRequestChannel") {
             uint16_t id = channel.serviceReply().id();
             CHECK_FALSE(channel.serviceRequest(ServiceRequest::SEND).id(id).data(data + "more data").send());
         }
+        SECTION("fails when sent as a device-to-host request") {
+            std::string data = randomBytes(MIN_WLENGTH + 1);
+            channel.requestHandler([=](ctrl_request* req, ControlRequestChannel* ch) {
+                CHECK(std::string(req->request_data, req->request_size) == data);
+            });
+            CHECK(channel.serviceRequest(ServiceRequest::INIT).type(TEST_REQ).size(data.size()).send());
+            uint16_t id = channel.serviceReply().id();
+            CHECK(processNextTask());
+            CHECK_FALSE(channel.serviceRequest(ServiceRequest::SEND).id(id).size(data.size()).reverseDirection().send());
+            CHECK_FALSE(channel.serviceRequest(ServiceRequest::SEND).id(id).size(MIN_WLENGTH).reverseDirection().send());
+            CHECK(channel.serviceRequest(ServiceRequest::SEND).id(id).data(data).send());
+            CHECK(processNextTask());
+            CHECK(channel.requestHandlerCalled());
+        }
     }
 
     SECTION("RECV request") {
@@ -769,6 +793,21 @@ TEST_CASE("UsbControlRequestChannel") {
             uint16_t id = channel.serviceReply().id();
             CHECK(processNextTask());
             CHECK_FALSE(channel.serviceRequest(ServiceRequest::RECV).id(id).size(data.size() + 1).send());
+        }
+        SECTION("fails when sent as a host-to-device request") {
+            std::string data = randomBytes(MIN_WLENGTH + 1);
+            channel.requestHandler([=](ctrl_request* req, ControlRequestChannel* ch) {
+                REQUIRE(ch->allocReplyData(req, data.size()) == 0);
+                memcpy(req->reply_data, data.data(), data.size());
+                ch->setResult(req, SYSTEM_ERROR_NONE);
+            });
+            CHECK(channel.serviceRequest(ServiceRequest::INIT).type(TEST_REQ).send());
+            uint16_t id = channel.serviceReply().id();
+            CHECK(processNextTask());
+            CHECK_FALSE(channel.serviceRequest(ServiceRequest::RECV).id(id).data(randomBytes(data.size())).reverseDirection().send());
+            CHECK_FALSE(channel.serviceRequest(ServiceRequest::RECV).id(id).data(randomBytes(MIN_WLENGTH)).reverseDirection().send());
+            CHECK(channel.serviceRequest(ServiceRequest::RECV).id(id).size(data.size()).send());
+            CHECK(channel.serviceReply().data() == data);
         }
     }
 
