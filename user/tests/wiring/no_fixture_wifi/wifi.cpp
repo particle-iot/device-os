@@ -20,6 +20,7 @@
 #include "application.h"
 #include "unit-test/unit-test.h"
 #include "scope_guard.h"
+#include <algorithm>
 
 #if Wiring_WiFi == 1
 
@@ -259,6 +260,75 @@ test(WIFI_14_wifi_class_methods_work_correctly_when_wifi_interface_is_off) {
     const uint8_t bssidRefFf[6] = {0xff, 0xff, 0xff, 0xff, 0xff, 0xff};
     assertTrue(!memcmp(bssidRef, bssid, sizeof(bssidRef)) || !memcmp(bssidRefFf, bssid, sizeof(bssidRefFf)));
 }
+
+namespace {
+
+const unsigned RADIO_OFF_ON_CYCLES = 3;
+const unsigned BLE_OFF_ON_CYCLES = 10;
+const system_tick_t WIFI_OFF_TIMEOUT = 30000;
+const system_tick_t BLE_OFF_RELEASING_RADIO_MAX_US = 270000;
+
+} // anonymous
+
+test(WIFI_15_wifi_connects_after_radio_is_fully_turned_off) {
+    SCOPE_GUARD({
+#if HAL_PLATFORM_BLE
+        BLE.on();
+#endif // HAL_PLATFORM_BLE
+        WiFi.on();
+        WiFi.connect();
+        Particle.connect();
+    });
+    for (unsigned i = 0; i < RADIO_OFF_ON_CYCLES; i++) {
+        Particle.disconnect();
+        WiFi.disconnect();
+        WiFi.off();
+#if HAL_PLATFORM_BLE
+        assertEqual(BLE.off(), (int)SYSTEM_ERROR_NONE);
+#endif // HAL_PLATFORM_BLE
+        assertTrue(waitFor(WiFi.isOff, WIFI_OFF_TIMEOUT));
+
+        WiFi.on();
+        WiFi.connect();
+        Particle.connect();
+        assertTrue(waitFor(WiFi.ready, HAL_PLATFORM_MAX_CLOUD_CONNECT_TIME));
+        assertTrue(waitFor(Particle.connected, HAL_PLATFORM_MAX_CLOUD_CONNECT_TIME));
+#if HAL_PLATFORM_BLE
+        assertEqual(BLE.on(), (int)SYSTEM_ERROR_NONE);
+#endif // HAL_PLATFORM_BLE
+    }
+}
+
+#if HAL_PLATFORM_BLE
+test(WIFI_16_ble_off_releasing_radio_completes_in_time) {
+    SCOPE_GUARD({
+        BLE.stopAdvertising();
+        BLE.on();
+        WiFi.on();
+        WiFi.connect();
+        Particle.connect();
+    });
+    Particle.disconnect();
+    WiFi.disconnect();
+    WiFi.off();
+    assertTrue(waitFor(WiFi.isOff, WIFI_OFF_TIMEOUT));
+    system_tick_t offUs[BLE_OFF_ON_CYCLES] = {};
+    for (unsigned i = 0; i < BLE_OFF_ON_CYCLES; i++) {
+        auto start = micros();
+        int r = BLE.off();
+        offUs[i] = micros() - start;
+        assertEqual(r, (int)SYSTEM_ERROR_NONE);
+        assertEqual(BLE.on(), (int)SYSTEM_ERROR_NONE);
+    }
+    assertEqual(BLE.advertise(), (int)SYSTEM_ERROR_NONE);
+    assertTrue(BLE.advertising());
+    assertEqual(BLE.stopAdvertising(), (int)SYSTEM_ERROR_NONE);
+#if HAL_PLATFORM_RTL872X
+    std::sort(offUs, offUs + BLE_OFF_ON_CYCLES);
+    assertLess(offUs[BLE_OFF_ON_CYCLES / 2], BLE_OFF_RELEASING_RADIO_MAX_US);
+#endif // HAL_PLATFORM_RTL872X
+}
+#endif // HAL_PLATFORM_BLE
 
 #endif // !HAL_PLATFORM_WIFI_SCAN_ONLY
 

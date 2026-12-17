@@ -498,8 +498,7 @@ void ipc_send_message(uint8_t channel, uint32_t message) {
 }
 
 uint32_t ipc_get_message(uint8_t channel) {
-    // stub
-    return 0;
+    return IPCM4_DEV->IPCx_USR[channel];
 }
 
 uint32_t pmu_exec_sleep_hook_funs(void) {
