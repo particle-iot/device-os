@@ -278,13 +278,21 @@ void particle::UsbControlRequestChannel::setResult(ctrl_request* ctrlReq, int re
 
 // Note: This method is called from an ISR
 bool particle::UsbControlRequestChannel::processServiceRequest(HAL_USB_SetupRequest* halReq) {
+    if (halReq->bmRequestTypeDirection == 0) {
+        // Host-to-device
+        switch (halReq->bRequest) { // Service request type
+        case ServiceRequestType::SEND:
+            return processSendRequest(halReq);
+        default:
+            return false; // Unknown request type
+        }
+    }
+    // Device-to-host
     switch (halReq->bRequest) { // Service request type
     case ServiceRequestType::INIT:
         return processInitRequest(halReq);
     case ServiceRequestType::CHECK:
         return processCheckRequest(halReq);
-    case ServiceRequestType::SEND:
-        return processSendRequest(halReq);
     case ServiceRequestType::RECV:
         return processRecvRequest(halReq);
     case ServiceRequestType::RESET:
