@@ -109,13 +109,11 @@ test(01_get_original_keys) {
     assertTrue(pushKeys());
 }
 
-test(02_flash_older_device_os) {
+test(02_update_device_os) {
+    // The device firmware is updated by the JS part of the test
 }
 
-test(03_flash_test_app) {
-}
-
-test(04_wait_for_key_rotation) {
+test(03_wait_for_key_rotation) {
     // The device may have received the key change request while it was in safe mode getting the
     // system update, in which case the key has been changed already
     std::unique_ptr<char[]> origKey;
@@ -161,7 +159,7 @@ test(04_wait_for_key_rotation) {
     fail();
 }
 
-test(05_get_new_keys) {
+test(04_get_new_keys) {
     // Validate that the device can connect using the new key
     assertTrue(connect());
     assertTrue(pushKeys());
