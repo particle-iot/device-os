@@ -209,6 +209,9 @@ async function flashModules(device, modules, { adapterSerial, maxRetries = DEFAU
 			throw new Error(`Adapter with serial ${adapterSerial} not found`);
 		}
 		adapter.platformId = device.platform.id;
+		// Prevent the adapter from reading the device ID when it's opened by the flasher. On rtl872x,
+		// this resets the device and leaves OpenOCD in a state where it hangs while flashing
+		adapter.id = device.id;
 		try {
 			const flasher = new Flasher({
 				name: device.id,

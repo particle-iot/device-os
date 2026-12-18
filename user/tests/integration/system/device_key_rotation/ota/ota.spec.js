@@ -85,28 +85,27 @@ test('01_get_original_keys', async function() {
 Start the key rotation for device ${device.id} now
 **************************************************************
 `);
-	await delay(2 * 60 * 1000);
+	const delayMs = 60 * 1000;
+	console.log(`The test will continue in ${delayMs / 1000}s`);
+	await delay(delayMs);
 });
 
-test('02_flash_older_device_os', async function() {
-	// Flash the known good Device OS with Tinker
+test('02_update_device_os', async function() {
+	// Flash the known good Device OS with the test application. The application requires a newer
+	// Device OS version so the device will boot into safe mode and get a system update OTA
 	needRestore = true;
-	await flashKnownGoodDeviceOs(device);
-});
+	await flashKnownGoodDeviceOs(device, { app: device.testAppBinFile });
 
-test('03_flash_test_app', async function() {
-	// The test application requires a newer Device OS version so the device will reset into safe
-	// mode and get the release under test via an OTA update
-	await device.flash(device.testAppBinFile);
+	console.log('Waiting for the device to get the system update OTA');
 	await waitForTestApp(device, { timeout: OTA_UPDATE_TIMEOUT });
 	// The device is running the release under test now
 	needRestore = false;
 });
 
-test('04_wait_for_key_rotation', async function() {
+test('03_wait_for_key_rotation', async function() {
 });
 
-test('05_get_new_keys', async function() {
+test('04_get_new_keys', async function() {
 	const [privKey, pubKey] = getKeys(device);
 	expect(privKey).to.not.deep.equal(origPrivKey);
 	validateKeys(privKey, pubKey);
