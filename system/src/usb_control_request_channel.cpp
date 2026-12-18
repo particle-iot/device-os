@@ -546,6 +546,9 @@ bool particle::UsbControlRequestChannel::processVendorRequest(HAL_USB_SetupReque
         }
     } else {
         // Host-to-device
+        if (security_mode_check_control_request(SECURITY_MODE_TRANSPORT_USB, req->wIndex) < 0) {
+            return false;
+        }
         switch (req->wIndex) {
         case CTRL_REQUEST_RESET: {
             // TODO: This will cause an error at the host side
