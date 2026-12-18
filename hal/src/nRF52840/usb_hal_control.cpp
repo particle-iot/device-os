@@ -196,7 +196,7 @@ ret_code_t usbd_control_handle_msft_request(app_usbd_class_inst_t const* inst,
             return app_usbd_core_setup_rsp(req, MSFT_EXTENDED_PROPERTIES_OS_DESCRIPTOR, sizeof(MSFT_EXTENDED_PROPERTIES_OS_DESCRIPTOR));
         } else {
             // Send dummy
-            uint8_t dummy[10] = {0};
+            static const uint8_t dummy[10] = {0};
             return app_usbd_core_setup_rsp(req, dummy, sizeof(dummy));
         }
     } else {

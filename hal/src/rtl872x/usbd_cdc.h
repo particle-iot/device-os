@@ -146,7 +146,7 @@ private:
     uint8_t controlState_ = 0;
 
     __attribute__((aligned(4))) cdc::LineCoding lineCoding_ = {};
-    __attribute__((aligned(4))) uint8_t cmdBuffer_[cdc::MAX_CONTROL_PACKET_SIZE] = {};
+    __attribute__((aligned(4))) uint8_t cmdBuffer_[EP0_MAX_PACKET_SIZE] = {};
 
     OnSetLineCodingCb onSetLineCoding_;
     uint8_t altSetting_ = 0;

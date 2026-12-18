@@ -157,10 +157,13 @@ int CdcClassDriver::setup(SetupRequest* req) {
         if (req->bmRequestTypeDirection /* Device to host */) {
             return handleInSetupRequest(req);
         } else {
+            if (req->wLength > sizeof(lineCoding_)) {
+                return SYSTEM_ERROR_INVALID_ARGUMENT;
+            }
             currentRequest_ = req->bRequest;
             currentRequestLen_ = req->wLength;
             if (req->wLength) {
-                return dev_->setupReceive(req, cmdBuffer_, std::min<size_t>(sizeof(cmdBuffer_), req->wLength));
+                return dev_->setupReceive(req, cmdBuffer_, req->wLength);
             } else {
                 return handleOutSetupRequest(req);
             }

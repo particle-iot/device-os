@@ -30,6 +30,8 @@ using namespace particle::usbd::dfu::mal;
 extern "C" uintptr_t platform_system_part1_flash_start;
 extern "C" uintptr_t platform_system_part1_flash_start_legacy;
 extern "C" uintptr_t platform_system_part1_flash_end;
+extern "C" uintptr_t platform_bootloader_flash_start;
+extern "C" uintptr_t platform_bootloader_flash_end;
 
 namespace {
 
@@ -41,7 +43,15 @@ bool inServiceMode() {
     return false;
 }
 
-volatile bool s_systemRegionProtected = false;
+volatile bool s_systemRegionProtected = true;
+
+bool overlaps(uintptr_t addr, size_t len, uintptr_t start, uintptr_t end) {
+    return addr < end && (addr >= start || addr + len > start);
+}
+
+bool isLockedInServiceMode(uintptr_t addr, size_t len) {
+    return overlaps(addr, len, (uintptr_t)&platform_bootloader_flash_start, (uintptr_t)&platform_bootloader_flash_end);
+}
 
 } /* anonymous */
 
@@ -87,8 +97,15 @@ int InternalFlashMal::write(const uint8_t* buf, uintptr_t addr, size_t len) {
     if (!validate(addr, len)) {
         return 1;
     }
+    const bool serviceMode = inServiceMode();
+    if (serviceMode && isLockedInServiceMode(addr, len)) {
+        return SYSTEM_ERROR_PROTECTED;
+    }
 
-    if (inServiceMode() && addr >= (uintptr_t)&platform_system_part1_flash_start && addr < (uintptr_t)&platform_system_part1_flash_end) {
+    if (serviceMode && addr < (uintptr_t)&platform_system_part1_flash_end && addr + len > (uintptr_t)&platform_system_part1_flash_start) {
+        if (addr < (uintptr_t)&platform_system_part1_flash_start) {
+            return SYSTEM_ERROR_PROTECTED;
+        }
         // Within part1 region
         if ((addr == (uintptr_t)&platform_system_part1_flash_start || addr == (uintptr_t)&platform_system_part1_flash_start_legacy)) {
             s_systemRegionProtected = true;
@@ -138,10 +155,14 @@ int InternalFlashMal::erase(uintptr_t addr, size_t len) {
     if (!validate(addr, len)) {
         return 1;
     }
+    const bool serviceMode = inServiceMode();
+    if (serviceMode && isLockedInServiceMode(addr, len)) {
+        return SYSTEM_ERROR_PROTECTED;
+    }
 
     (void)len;
 
-    if (inServiceMode() && addr >= (uintptr_t)&platform_system_part1_flash_start && addr < (uintptr_t)&platform_system_part1_flash_end) {
+    if (serviceMode && addr >= (uintptr_t)&platform_system_part1_flash_start && addr < (uintptr_t)&platform_system_part1_flash_end) {
         // Ignore erasure for now
         return 0;
     }
@@ -254,7 +275,7 @@ bool ExternalFlashMal::validate(uintptr_t addr, size_t len) {
 #pragma GCC diagnostic pop
     {
         // Deny OTA region access while in Service Mode
-        if ((addr >= EXTERNAL_FLASH_OTA_ADDRESS && addr < (EXTERNAL_FLASH_OTA_ADDRESS + EXTERNAL_FLASH_OTA_LENGTH)) &&
+        if ((addr < (EXTERNAL_FLASH_OTA_ADDRESS + EXTERNAL_FLASH_OTA_LENGTH) && (addr >= EXTERNAL_FLASH_OTA_ADDRESS || end > EXTERNAL_FLASH_OTA_ADDRESS)) &&
                 inServiceMode()) {
             return false;
         }

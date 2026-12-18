@@ -278,13 +278,21 @@ void particle::UsbControlRequestChannel::setResult(ctrl_request* ctrlReq, int re
 
 // Note: This method is called from an ISR
 bool particle::UsbControlRequestChannel::processServiceRequest(HAL_USB_SetupRequest* halReq) {
+    if (halReq->bmRequestTypeDirection == 0) {
+        // Host-to-device
+        switch (halReq->bRequest) { // Service request type
+        case ServiceRequestType::SEND:
+            return processSendRequest(halReq);
+        default:
+            return false; // Unknown request type
+        }
+    }
+    // Device-to-host
     switch (halReq->bRequest) { // Service request type
     case ServiceRequestType::INIT:
         return processInitRequest(halReq);
     case ServiceRequestType::CHECK:
         return processCheckRequest(halReq);
-    case ServiceRequestType::SEND:
-        return processSendRequest(halReq);
     case ServiceRequestType::RECV:
         return processRecvRequest(halReq);
     case ServiceRequestType::RESET:
@@ -538,6 +546,9 @@ bool particle::UsbControlRequestChannel::processVendorRequest(HAL_USB_SetupReque
         }
     } else {
         // Host-to-device
+        if (security_mode_check_control_request(SECURITY_MODE_TRANSPORT_USB, req->wIndex) < 0) {
+            return false;
+        }
         switch (req->wIndex) {
         case CTRL_REQUEST_RESET: {
             // TODO: This will cause an error at the host side
@@ -614,7 +625,7 @@ void particle::UsbControlRequestChannel::invokeRequestHandler(ISRTaskQueue::Task
 void particle::UsbControlRequestChannel::allocRequestData(ISRTaskQueue::Task* isrTask) {
     const auto task = static_cast<RequestTask*>(isrTask);
     auto req = task->req;
-    req->request_data = (char*)t_malloc(req->request_size); // FIXME: volatile?
+    req->request_data = (char*)t_malloc(req->request_size + MIN_WLENGTH - 1); // FIXME: volatile?
     ATOMIC_BLOCK() {
         if (req->state == RequestState::ALLOC_PENDING) {
             if (req->request_data) {

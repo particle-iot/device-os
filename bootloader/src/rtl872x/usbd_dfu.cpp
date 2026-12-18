@@ -69,14 +69,14 @@ int DfuClassDriver::deinit(unsigned cfgIdx) {
 
 int DfuClassDriver::handleMsftRequest(SetupRequest* req) {
   if (req->wIndex == 0x0004) {
-    dev_->setupReply(req, msftExtCompatIdOsDescr_, req->wLength);
+    dev_->setupReply(req, msftExtCompatIdOsDescr_, sizeof(msftExtCompatIdOsDescr_));
   } else if (req->wIndex == 0x0005) {
     if ((req->wValue & 0xff) == 0x00) {
-      dev_->setupReply(req, msftExtPropOsDescr_, req->wLength);
+      dev_->setupReply(req, msftExtPropOsDescr_, sizeof(msftExtPropOsDescr_));
     } else {
       // Send dummy
-      memset(transferBuf_, 0, sizeof(transferBuf_));
-      dev_->setupReply(req, transferBuf_, req->wLength);
+      static const uint8_t dummy[10] = {0};
+      dev_->setupReply(req, dummy, sizeof(dummy));
     }
   } else {
     dev_->setupError(req);
@@ -186,6 +186,10 @@ int DfuClassDriver::handleDfuDnload(SetupRequest* req) {
   switch (state_) {
     case detail::dfuIDLE:
     case detail::dfuDNLOAD_IDLE: {
+      if (req->wLength > sizeof(transferBuf_)) {
+        setError(detail::errUNKNOWN);
+        break;
+      }
       req_ = *req;
       if (req_.wLength > 0) {
         /* Normal request */
@@ -212,6 +216,10 @@ int DfuClassDriver::handleDfuUpload(SetupRequest* req) {
   switch (state_) {
     case detail::dfuIDLE:
     case detail::dfuUPLOAD_IDLE: {
+      if (req->wLength > sizeof(transferBuf_)) {
+        setError(detail::errUNKNOWN);
+        break;
+      }
       req_ = *req;
       if (req_.wValue == 0) {
         /* DfuSe command */
@@ -284,6 +292,7 @@ int DfuClassDriver::handleDfuGetStatus(SetupRequest* req) {
           }
           if (error) {
             setError(detail::DfuDeviceStatus::errVENDOR, false /* stall */, PROTECTED_MODE_ERROR);
+            break;
           }
         }
         /* Ask MAL to update bwPollTimeout depending on the current DfuSe command */
@@ -478,7 +487,9 @@ int DfuClassDriver::dataIn(unsigned ep, particle::usbd::EndpointEvent ev, size_t
               }
               uintptr_t addr = *((uint32_t*)(transferBuf_ + 1));
               auto ret = currentMal()->erase(addr, 0);
-              if (ret != detail::OK) {
+              if (ret == SYSTEM_ERROR_PROTECTED) {
+                setError(detail::DfuDeviceStatus::errVENDOR, false /* stall */, PROTECTED_MODE_ERROR);
+              } else if (ret != detail::OK) {
                 setError(detail::errUNKNOWN);
               } else {
                 setState(detail::dfuDNLOAD_IDLE);
@@ -579,7 +590,7 @@ int DfuClassDriver::getString(unsigned id, uint16_t langId, uint8_t* buf, size_t
   if (id == status_.iString && status_.iString && state_ == dfu::detail::DfuDeviceState::dfuERROR && strlen(errorString_) ) {
     return dev_->getUnicodeString(errorString_, strlen(errorString_), buf, length);
   }
-  if (idx > HAL_PLATFORM_USB_DFU_INTERFACES) {
+  if (idx >= HAL_PLATFORM_USB_DFU_INTERFACES) {
     return -1;
   }
   auto m = mal_[idx];
