@@ -232,7 +232,9 @@ private:
   void reset();
   void setState(detail::DfuDeviceState st);
   void setStatus(detail::DfuDeviceStatus st);
-  void setError(detail::DfuDeviceStatus st, bool stall = true, const char* description = nullptr);
+  void setError(detail::DfuDeviceStatus st);
+  void setProtectedModeError();
+  void setError(detail::DfuDeviceStatus st, bool stall, const char* description = nullptr);
   DfuMal* currentMal();
 
 private:

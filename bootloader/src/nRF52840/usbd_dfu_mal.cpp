@@ -97,11 +97,12 @@ int InternalFlashMal::write(const uint8_t* buf, uintptr_t addr, size_t len) {
     if (!validate(addr, len)) {
         return 1;
     }
-    if (inServiceMode() && isLockedInServiceMode(addr, len)) {
+    const bool serviceMode = inServiceMode();
+    if (serviceMode && isLockedInServiceMode(addr, len)) {
         return SYSTEM_ERROR_PROTECTED;
     }
 
-    if (inServiceMode() && addr < (uintptr_t)&platform_system_part1_flash_end && addr + len > (uintptr_t)&platform_system_part1_flash_start) {
+    if (serviceMode && addr < (uintptr_t)&platform_system_part1_flash_end && addr + len > (uintptr_t)&platform_system_part1_flash_start) {
         if (addr < (uintptr_t)&platform_system_part1_flash_start) {
             return SYSTEM_ERROR_PROTECTED;
         }
@@ -154,13 +155,14 @@ int InternalFlashMal::erase(uintptr_t addr, size_t len) {
     if (!validate(addr, len)) {
         return 1;
     }
-    if (inServiceMode() && isLockedInServiceMode(addr, len)) {
+    const bool serviceMode = inServiceMode();
+    if (serviceMode && isLockedInServiceMode(addr, len)) {
         return SYSTEM_ERROR_PROTECTED;
     }
 
     (void)len;
 
-    if (inServiceMode() && addr >= (uintptr_t)&platform_system_part1_flash_start && addr < (uintptr_t)&platform_system_part1_flash_end) {
+    if (serviceMode && addr >= (uintptr_t)&platform_system_part1_flash_start && addr < (uintptr_t)&platform_system_part1_flash_end) {
         // Ignore erasure for now
         return 0;
     }
