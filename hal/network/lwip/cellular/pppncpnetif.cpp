@@ -341,8 +341,15 @@ int PppNcpNetif::upImpl() {
         LOG(TRACE, "Failed to connect to cellular network: %d", r);
         // Make sure to re-enable NCP client
         celMan_->ncpClient()->enable();
-        // And turn it off just in case
-        celMan_->ncpClient()->off();
+        // And turn it off just in case, unless that would break an APDU session in progress. The
+        // next connection attempt starts over anyway. This check lives here rather than in the NCP
+        // client because off() can't tell this optional power-off from Cellular.off(), sleep or a
+        // netif shutdown, which must not wait for the APDU channel to close.
+        if (celMan_->ncpClient()->isApduChannelOpen()) {
+            LOG(TRACE, "APDU channel is open, not turning the modem off");
+        } else {
+            celMan_->ncpClient()->off();
+        }
     }
     return r;
 }
