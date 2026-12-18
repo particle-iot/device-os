@@ -30,6 +30,11 @@ const STATUS_OK = 0;
 const STATUS_PENDING = 2;
 const STATUS_NOT_FOUND = 5;
 
+// CDC class requests
+const CDC_SET_LINE_CODING = 0x20;
+const CDC_GET_LINE_CODING = 0x21;
+const CDC_LINE_CODING_SIZE = 7;
+
 // Microsoft OS descriptors (usbd_wcid.h)
 const WCID_VENDOR_CODE = 0xee;
 const MSFT_STRING_INDEX = 0xee;
@@ -696,4 +701,46 @@ test('USB_22_ServiceRequestDirection', async function() {
     rep = parseServiceReply(await controlTransfer(usbDev, 0xc0, SERVICE_CHECK, 0, id, SERVICE_MIN_WLENGTH));
     expect(rep.status).to.equal(STATUS_NOT_FOUND);
     await systemEcho(usbDev, echoPayload(512, 22));
+});
+
+test('USB_23_CdcLineCodingRequests', async function() {
+    if (process.platform !== 'linux') {
+        this.skip();
+    }
+    if (cdc) {
+        await cdc.close();
+        cdc = null;
+    }
+    const usbDev = await device.getUsbDevice();
+    const raw = rawUsbDevice(usbDev);
+    const cdcCommIface = findInterfaces(raw.configDescriptor).cdcComm.bInterfaceNumber;
+    const iface = raw.interface(cdcCommIface);
+    const driverActive = iface.isKernelDriverActive();
+    if (driverActive) {
+        iface.detachKernelDriver();
+    }
+    try {
+        iface.claim();
+        try {
+            const lineCoding = await controlTransfer(usbDev, 0xa1, CDC_GET_LINE_CODING, 0, cdcCommIface,
+                CDC_LINE_CODING_SIZE);
+            expect(lineCoding.length).to.equal(CDC_LINE_CODING_SIZE);
+            for (const wLength of [CDC_LINE_CODING_SIZE + 1, 24, raw.deviceDescriptor.bMaxPacketSize0]) {
+                await expectStall(controlTransfer(usbDev, 0x21, CDC_SET_LINE_CODING, 0, cdcCommIface,
+                    Buffer.alloc(wLength)));
+            }
+            expect(await controlTransfer(usbDev, 0xa1, CDC_GET_LINE_CODING, 0, cdcCommIface, CDC_LINE_CODING_SIZE))
+                .to.deep.equal(lineCoding);
+            await controlTransfer(usbDev, 0x21, CDC_SET_LINE_CODING, 0, cdcCommIface, lineCoding);
+            expect(await controlTransfer(usbDev, 0xa1, CDC_GET_LINE_CODING, 0, cdcCommIface, CDC_LINE_CODING_SIZE))
+                .to.deep.equal(lineCoding);
+        } finally {
+            await new Promise((resolve) => iface.release(() => resolve()));
+        }
+    } finally {
+        if (driverActive) {
+            iface.attachKernelDriver();
+        }
+    }
+    await systemEcho(usbDev, echoPayload(512, 23));
 });

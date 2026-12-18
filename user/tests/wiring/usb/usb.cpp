@@ -101,3 +101,6 @@ test(USB_21_ControlChannelAfterDfu) {
 
 test(USB_22_ServiceRequestDirection) {
 }
+
+test(USB_23_CdcLineCodingRequests) {
+}
