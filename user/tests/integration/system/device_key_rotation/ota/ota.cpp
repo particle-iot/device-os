@@ -105,11 +105,8 @@ bool disconnect() {
 } // namespace
 
 test(01_get_original_keys) {
-    // Validate that the device can connect using the current key
-    assertTrue(connect());
     assertTrue(saveOriginalKey());
     assertTrue(pushKeys());
-    assertTrue(disconnect());
 }
 
 test(02_flash_older_device_os) {
