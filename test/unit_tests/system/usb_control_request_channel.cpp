@@ -465,7 +465,7 @@ TEST_CASE("UsbControlRequestChannel") {
             CHECK(rep.status() == ServiceReply::PENDING); // Buffer allocation is pending
             CHECK(rep.id() != USB_REQUEST_INVALID_ID);
             CHECK(processNextTask());
-            CHECK(channel.heapAllocator().allocSize() == size);
+            CHECK(channel.heapAllocator().allocSize() == size + MIN_WLENGTH - 1);
         }
         SECTION("allocates a request buffer on the heap when there's no enough memory in the system pool") {
             CHECK(channel.serviceRequest(ServiceRequest::INIT).type(TEST_REQ).send());
@@ -478,7 +478,7 @@ TEST_CASE("UsbControlRequestChannel") {
             CHECK(rep.status() == ServiceReply::PENDING); // Buffer allocation is pending
             CHECK(rep.id() != USB_REQUEST_INVALID_ID);
             CHECK(processNextTask());
-            CHECK(channel.heapAllocator().allocSize() == size);
+            CHECK(channel.heapAllocator().allocSize() == size + MIN_WLENGTH - 1);
         }
         SECTION("can initiate a limited number of concurrent requests") {
             for (unsigned i = 0; i < USB_REQUEST_MAX_ACTIVE_COUNT; ++i) {

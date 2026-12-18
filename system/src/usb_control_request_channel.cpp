@@ -622,7 +622,7 @@ void particle::UsbControlRequestChannel::invokeRequestHandler(ISRTaskQueue::Task
 void particle::UsbControlRequestChannel::allocRequestData(ISRTaskQueue::Task* isrTask) {
     const auto task = static_cast<RequestTask*>(isrTask);
     auto req = task->req;
-    req->request_data = (char*)t_malloc(req->request_size); // FIXME: volatile?
+    req->request_data = (char*)t_malloc(req->request_size + MIN_WLENGTH - 1); // FIXME: volatile?
     ATOMIC_BLOCK() {
         if (req->state == RequestState::ALLOC_PENDING) {
             if (req->request_data) {
