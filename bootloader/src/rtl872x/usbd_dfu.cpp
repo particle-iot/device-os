@@ -487,7 +487,9 @@ int DfuClassDriver::dataIn(unsigned ep, particle::usbd::EndpointEvent ev, size_t
               }
               uintptr_t addr = *((uint32_t*)(transferBuf_ + 1));
               auto ret = currentMal()->erase(addr, 0);
-              if (ret != detail::OK) {
+              if (ret == SYSTEM_ERROR_PROTECTED) {
+                setError(detail::DfuDeviceStatus::errVENDOR, false /* stall */, PROTECTED_MODE_ERROR);
+              } else if (ret != detail::OK) {
                 setError(detail::errUNKNOWN);
               } else {
                 setState(detail::dfuDNLOAD_IDLE);

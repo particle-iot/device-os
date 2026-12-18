@@ -30,6 +30,8 @@ using namespace particle::usbd::dfu::mal;
 extern "C" uintptr_t platform_system_part1_flash_start;
 extern "C" uintptr_t platform_system_part1_flash_start_legacy;
 extern "C" uintptr_t platform_system_part1_flash_end;
+extern "C" uintptr_t platform_bootloader_flash_start;
+extern "C" uintptr_t platform_bootloader_flash_end;
 
 namespace {
 
@@ -42,6 +44,14 @@ bool inServiceMode() {
 }
 
 volatile bool s_systemRegionProtected = true;
+
+bool overlaps(uintptr_t addr, size_t len, uintptr_t start, uintptr_t end) {
+    return addr < end && (addr >= start || addr + len > start);
+}
+
+bool isLockedInServiceMode(uintptr_t addr, size_t len) {
+    return overlaps(addr, len, (uintptr_t)&platform_bootloader_flash_start, (uintptr_t)&platform_bootloader_flash_end);
+}
 
 } /* anonymous */
 
@@ -86,6 +96,9 @@ int InternalFlashMal::read(uint8_t* buf, uintptr_t addr, size_t len) {
 int InternalFlashMal::write(const uint8_t* buf, uintptr_t addr, size_t len) {
     if (!validate(addr, len)) {
         return 1;
+    }
+    if (inServiceMode() && isLockedInServiceMode(addr, len)) {
+        return SYSTEM_ERROR_PROTECTED;
     }
 
     if (inServiceMode() && addr < (uintptr_t)&platform_system_part1_flash_end && addr + len > (uintptr_t)&platform_system_part1_flash_start) {
@@ -140,6 +153,9 @@ int InternalFlashMal::write(const uint8_t* buf, uintptr_t addr, size_t len) {
 int InternalFlashMal::erase(uintptr_t addr, size_t len) {
     if (!validate(addr, len)) {
         return 1;
+    }
+    if (inServiceMode() && isLockedInServiceMode(addr, len)) {
+        return SYSTEM_ERROR_PROTECTED;
     }
 
     (void)len;
