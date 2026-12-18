@@ -169,6 +169,7 @@ private:
     int waitReady(bool powerOn = false);
     int getAppFirmwareVersion();
     int initReady(ModemState state);
+    void clearApduSessionState();
     int checkRuntimeState(ModemState& state);
     int initMuxer();
     int waitAtResponse(unsigned int timeout, unsigned int period = 1000);
