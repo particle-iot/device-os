@@ -85,7 +85,7 @@ test('01_get_original_keys', async function() {
 Start the key rotation for device ${device.id} now
 **************************************************************
 `);
-	await delay(60 * 1000);
+	await delay(2 * 60 * 1000);
 });
 
 test('02_flash_older_device_os', async function() {

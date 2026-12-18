@@ -9,6 +9,7 @@ const path = require('path');
 const os = require('os');
 const { setTimeout: delay } = require('node:timers/promises');
 
+const DEFAULT_LOCAL_MODULE_CACHE_DIR = path.join(os.homedir(), '.particle', 'device-os-flash', 'binaries');
 const DEFAULT_KNOWN_GOOD_RELEASE = '6.3.5';
 const DEFAULT_FLASH_MAX_RETRIES = 99;
 const DEFAULT_READY_TIMEOUT = 2 * 60 * 1000;
@@ -73,7 +74,21 @@ async function withModuleCache({ cacheDir = getCacheDir(), tempDir, log = defaul
 	}
 }
 
+async function getLocalReleaseModules(version, { tempDir, log = defaultLogger() }) {
+	const cacheDir = process.env.DEVICE_OS_TEST_RUNNER_MODULE_CACHE_DIR || DEFAULT_LOCAL_MODULE_CACHE_DIR;
+	const releaseDir = path.join(cacheDir, version);
+	if (!fs.existsSync(releaseDir)) {
+		return [];
+	}
+	// Load the modules directly from the release directory so that the shared cache is never modified
+	return withModuleCache({ cacheDir, tempDir, log }, (cache) => cache.getModulesFromPath(releaseDir));
+}
+
 async function getReleaseModules(version, { tempDir, log = defaultLogger() }) {
+	let modules = await getLocalReleaseModules(version, { tempDir, log });
+	if (modules.length) {
+		return modules;
+	}
 	let promise = pendingReleaseModules.get(version);
 	if (!promise) {
 		// ModuleCache updates the cache directory in a non-atomic manner so concurrent calls for the
@@ -83,7 +98,7 @@ async function getReleaseModules(version, { tempDir, log = defaultLogger() }) {
 		});
 		pendingReleaseModules.set(version, promise);
 	}
-	const modules = await promise;
+	modules = await promise;
 	return [...modules];
 }
 
@@ -256,8 +271,9 @@ async function flashFromSource(device, source, { app, adapterSerial, maxRetries 
  *
  * @param {object} device Device.
  * @param {object} opts Options.
- * @param {string} opts.version Release version. The release is downloaded from GitHub unless it's
- *        already cached.
+ * @param {string} opts.version Release version. The release is loaded from the module cache
+ *        directory specified by the `DEVICE_OS_TEST_RUNNER_MODULE_CACHE_DIR` environment variable
+ *        if it's there, otherwise it's downloaded from GitHub.
  * @param {string|Buffer} [opts.app] Application module binary to flash: a path to the binary or its
  *        contents. If not specified, the Tinker application included in the release is flashed.
  * @param {string} [opts.adapterSerial] Serial number of the debug adapter. Determined automatically
