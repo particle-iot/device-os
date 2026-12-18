@@ -85,6 +85,11 @@ public:
         return SYSTEM_ERROR_TIMEOUT;
     }
 
+    // More modem output, e.g. what arrives after a command has already timed out
+    void append(const std::string& rx) {
+        rx_ += rx;
+    }
+
     const std::string& written() const {
         return tx_;
     }
@@ -288,6 +293,26 @@ TEST_CASE("sendCsimCommand()") {
         const auto r = sendCsim(parser, STORE_DATA_HEX);
         CHECK(r.ret == 0);
         CHECK(r.hex == "9000");
+    }
+
+    SECTION("resynchronizes with a plain AT after timing out in the middle of a line") {
+        // Seen on M-SoM: a command timed out partway through a line and the rest of that line was
+        // lost, so the echo of the AT sent to resynchronize lands on the end of it (e.g.
+        // "AT+CEREG?AT") and is never seen. A late rest of the line, with its line end, is fine
+        // either way.
+        const auto cmd = csimCommand(SHORT_APDU_HEX);
+        FakeModemStream strm(cmd + "\r\r\n+CSIM: 4,\"90");
+        AtParser parser;
+        initParser(parser, &strm);
+        REQUIRE(sendCsim(parser, SHORT_APDU_HEX).ret == SYSTEM_ERROR_TIMEOUT);
+        strm.append("AT\r\r\nOK\r\n");
+        SECTION("fails without resetting the parser") {
+            CHECK(parser.execCommand("AT") == SYSTEM_ERROR_TIMEOUT);
+        }
+        SECTION("works after resetting the parser") {
+            parser.reset();
+            CHECK(parser.execCommand("AT") == AtResponse::OK);
+        }
     }
 
     SECTION("skips unrelated lines") {

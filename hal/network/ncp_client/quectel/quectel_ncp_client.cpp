@@ -461,14 +461,18 @@ int QuectelNcpClient::configModemPowerState(ModemPowerReason reason) {
         ncpState(NcpState::OFF);
     }
 
-    // The modem is gone, the inactivity timer must not fire and try to close the channel
+    // The modem is powered off or reset at this point
+    clearApduSessionState();
+    idleRequested_ = false;
+
+    return SYSTEM_ERROR_NONE;
+}
+
+void QuectelNcpClient::clearApduSessionState() {
     apduChannelTimer_.stop();
     apduChannel_ = 0;
     simSettleUntil_ = 0;
     apduRaisedCfun_ = false;
-    idleRequested_ = false;
-
-    return SYSTEM_ERROR_NONE;
 }
 
 int QuectelNcpClient::off() {
@@ -1288,6 +1292,8 @@ int QuectelNcpClient::waitReady(bool powerOn) {
             // Hard reset the modem
             modemHardReset(true);
         }
+        clearApduSessionState();
+        idleRequested_ = false;
         ncpState(NcpState::OFF);
 
         return SYSTEM_ERROR_INVALID_STATE;
