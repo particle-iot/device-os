@@ -35,7 +35,19 @@ async function unsetProductVariables(api, deviceId) {
 	}
 }
 
+/**
+ * Check if a flag is set in the environment of the test runner process.
+ *
+ * @param {string} name Variable name.
+ * @returns {boolean} `false` if the variable is not set or is set to `0` or `false`, otherwise `true`.
+ */
+function isEnvFlagSet(name) {
+	const v = process.env[name];
+	return v !== undefined && v !== '0' && v.toLowerCase() !== 'false';
+}
+
 module.exports = {
 	unsetDeviceVariables,
-	unsetProductVariables
+	unsetProductVariables,
+	isEnvFlagSet
 };
