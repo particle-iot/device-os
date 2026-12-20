@@ -29,6 +29,16 @@
 #include "spi_lock.h"
 #include "wiznetif_config.h"
 
+/* W5500 receive-path recovery: everything it adds is compiled only when the build passes
+ * WIZNET_RXFIX=1. Without it this file and wiznetif.cpp compile as before. */
+#ifndef WIZNET_RXFIX
+#define WIZNET_RXFIX 0
+#endif /* WIZNET_RXFIX */
+
+#if WIZNET_RXFIX
+#include "wiznet_rxlogic.h"
+#endif /* WIZNET_RXFIX */
+
 #ifdef __cplusplus
 
 namespace particle { namespace net {
@@ -84,6 +94,20 @@ private:
 
     void notifyPowerState(if_power_state_t state);
 
+#if WIZNET_RXFIX
+    /* Receive path with checked reads, recovery in place, link flag owned by pollState() */
+    void spiXfer(const uint8_t* tx, uint8_t* rx, size_t len);
+    bool waitReg(uint32_t addrSel, uint8_t mask, uint8_t value, system_tick_t timeoutMs);
+    bool sockCmd(uint8_t cmd, system_tick_t timeoutMs);
+    void sockClose(system_tick_t timeoutMs);
+    int sockOpen(system_tick_t timeoutMs);
+    void chipSetup();
+    void reinitChip(bool hw);
+    void chipFault(uint8_t cause, wizrx::Tier minTier, uint16_t hdr, uint16_t rsr, uint16_t rd);
+    bool rxPointers(uint16_t& rsr, uint16_t& rd);
+    void rxRead(uint16_t ptr, uint8_t* buf, uint16_t len);
+#endif /* WIZNET_RXFIX */
+
 private:
     hal_spi_interface_t spi_;
     hal_pin_t cs_ = PIN_INVALID;
@@ -107,6 +131,22 @@ private:
 
     std::unique_ptr<char[]> hostname_;
     SpiConfigurationLock spiLock_;
+
+#if WIZNET_RXFIX
+    /* State of the driver thread. The last known good Sn_MR of socket 0, which is written at
+     * every OPEN, is kept in stats_.sock_mr. */
+    uint8_t sockMrSeen_ = 0;            /* Sn_MR at the previous state poll */
+    uint8_t phyCfg_ = 0;                /* PHYCFGR as last read with link */
+    uint8_t rxRegBad_ = 0;              /* passes in a row with unusable Sn_RX_RSR or Sn_RX_RD */
+    bool sockBad_ = false;              /* the previous state poll found the socket not open */
+    bool rxRdValid_ = false;
+    uint16_t rxRd_ = 0;                 /* Sn_RX_RD as last written by the driver */
+    system_tick_t lastFaultLog_ = 0;
+    wizrx::Escalation esc_ = {};
+    wizrx::LinkFilter link_ = {};
+    std::atomic_bool phyLink_{false};   /* PHYCFGR link bit as last read */
+    if_wiznet_stats stats_ = {};        /* counters: also touched by whichever thread runs an SPI transfer */
+#endif /* WIZNET_RXFIX */
 };
 
 } } // namespace particle::net
