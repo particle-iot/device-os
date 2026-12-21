@@ -85,6 +85,10 @@ public:
     virtual int startNcpFwUpdate(bool update) override;
     virtual int dataModeError(int error) override;
     virtual int sendApdu(const char* cmd, size_t cmdSize, char* resp, size_t& respSize, bool autoClose) override;
+    virtual int requestIdle(bool idle) override;
+    virtual bool isApduChannelOpen() const override {
+        return apduChannel_ > 0;
+    }
     int sendApduImpl(const char* cmd, size_t cmdSize, char* resp, size_t& respSize, bool autoClose,
             bool checkState, system_tick_t timeout);
 
@@ -156,12 +160,16 @@ private:
     // DISCONNECTED while IDLE until this is set, otherwise the netif tears the IDLE state down on
     // every tick after Cellular.on(). See esimHasUsableProfile().
     bool connectRequested_ = false;
+    // Set while the app holds the modem in IDLE through requestIdle(). Nothing leaves IDLE until it
+    // is released, not even finding an enabled profile.
+    bool idleRequested_ = false;
 
     int queryAndParseAtCops(CellularSignalQuality* qual);
     int initParser(Stream* stream);
     int waitReady(bool powerOn = false);
     int getAppFirmwareVersion();
     int initReady(ModemState state);
+    void clearApduSessionState();
     int checkRuntimeState(ModemState& state);
     int initMuxer();
     int waitAtResponse(unsigned int timeout, unsigned int period = 1000);
@@ -178,6 +186,7 @@ private:
     int checkSimCard();
     int getModuleFunctionality();
     int setModuleFunctionality(CellularFunctionality cfun, bool check = false);
+    CellularFunctionality radioFunctionality() const;
     int getPolicymanServiceMode();
     int setPolicymanServiceMode(CellularPolicymanServiceMode mode, bool check);
     int set2gAttenuation3dB();

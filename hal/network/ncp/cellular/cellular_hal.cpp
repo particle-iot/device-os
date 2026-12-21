@@ -710,6 +710,14 @@ int cellular_send_apdu(const char* cmd, size_t cmdSize, char* resp, size_t* resp
     return 0;
 }
 
+int cellular_request_idle(int idle, void* reserved) {
+    const auto mgr = cellularNetworkManager();
+    CHECK_TRUE(mgr, SYSTEM_ERROR_UNKNOWN);
+    const auto client = mgr->ncpClient();
+    CHECK_TRUE(client, SYSTEM_ERROR_UNKNOWN);
+    return client->requestIdle(idle != 0);
+}
+
 int cellular_is_idle(void* reserved) {
     const auto mgr = cellularNetworkManager();
     CHECK_TRUE(mgr, SYSTEM_ERROR_UNKNOWN);
