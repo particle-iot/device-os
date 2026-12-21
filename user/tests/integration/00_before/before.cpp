@@ -26,8 +26,60 @@
 #include "str_util.h"
 #include "muon_test_util.h"
 #include "wifi_config_backup.h"
+#include "spark_wiring_json.h"
+#include "system_control.h"
+
+#include <memory>
 
 namespace {
+
+const size_t SERVER_KEY_BLOB_SIZE = DCT_ALT_SERVER_PUBLIC_KEY_SIZE + DCT_ALT_SERVER_ADDRESS_SIZE;
+
+static_assert(DCT_ALT_SERVER_ADDRESS_OFFSET == DCT_ALT_SERVER_PUBLIC_KEY_OFFSET + DCT_ALT_SERVER_PUBLIC_KEY_SIZE,
+        "Server key and address are expected to be contiguous in the DCT");
+
+bool serverKeyChanged = false;
+
+int getServerKey(ctrl_request* req) {
+    CHECK(system_ctrl_alloc_reply_data(req, SERVER_KEY_BLOB_SIZE, nullptr));
+    CHECK_TRUE(dct_read_app_data_copy(DCT_ALT_SERVER_PUBLIC_KEY_OFFSET, req->reply_data, SERVER_KEY_BLOB_SIZE) == 0,
+            SYSTEM_ERROR_IO);
+    return 0;
+}
+
+int setServerKey(ctrl_request* req, const JSONString& hex) {
+    CHECK_TRUE(hex.size() == SERVER_KEY_BLOB_SIZE * 2, SYSTEM_ERROR_INVALID_ARGUMENT);
+    std::unique_ptr<char[]> blob(new(std::nothrow) char[SERVER_KEY_BLOB_SIZE]);
+    CHECK_TRUE(blob, SYSTEM_ERROR_NO_MEMORY);
+    CHECK_TRUE(fromHex(hex.data(), hex.size(), blob.get(), SERVER_KEY_BLOB_SIZE) == SERVER_KEY_BLOB_SIZE,
+            SYSTEM_ERROR_BAD_DATA);
+    CHECK_TRUE(dct_write_app_data(blob.get(), DCT_ALT_SERVER_PUBLIC_KEY_OFFSET, SERVER_KEY_BLOB_SIZE) == 0,
+            SYSTEM_ERROR_IO);
+    serverKeyChanged = true;
+    return 0;
+}
+
+int serverKeyRequest(ctrl_request* req) {
+    const auto data = JSONValue::parse(req->request_data, req->request_size);
+    CHECK_TRUE(data.isObject(), SYSTEM_ERROR_BAD_DATA);
+    JSONString cmd;
+    JSONString hex;
+    JSONObjectIterator it(data);
+    while (it.next()) {
+        if (it.name() == "c") {
+            cmd = it.value().toString();
+        } else if (it.name() == "d") {
+            hex = it.value().toString();
+        }
+    }
+    if (cmd == "K") {
+        return getServerKey(req);
+    }
+    if (cmd == "k") {
+        return setServerKey(req, hex);
+    }
+    return SYSTEM_ERROR_NOT_SUPPORTED;
+}
 
 bool getFactoryModule(hal_module_t* factoryModule) {
     // Search the platform modules for the factory module
@@ -123,6 +175,10 @@ void completeFirmwareUpdate(bool expectSafeMode = false) {
 
 } // namespace
 
+int test_app_ctrl_request_handler(ctrl_request* req) {
+    return serverKeyRequest(req);
+}
+
 test(00_restore_and_backup_wifi_config) {
 #if HAL_PLATFORM_WIFI && !HAL_PLATFORM_WIFI_SCAN_ONLY
     particle::test::WifiConfigBackup suiteBackup(particle::test::WIFI_SUITE_BACKUP);
@@ -143,6 +199,29 @@ test(01_remove_static_ip) {
     System.reset();
 }
 
+test(01a_sync_device_public_key) {
+    uint8_t key[DCT_ALT_DEVICE_PUBLIC_KEY_SIZE] = {};
+    assertEqual(dct_read_app_data_copy(DCT_ALT_DEVICE_PUBLIC_KEY_OFFSET, key, sizeof(key)), 0);
+    char hex[sizeof(key) * 2 + 1] = {};
+    toHex(key, sizeof(key), hex, sizeof(hex));
+    assertEqual(0, pushMailboxMsg(hex, 5000));
+}
+
+test(01b_select_server) {
+}
+
+test(01c_connect_to_selected_server) {
+    if (!serverKeyChanged) {
+        skip();
+        return;
+    }
+    Particle.disconnect(CloudDisconnectOptions().clearSession(true));
+    assertTrue(waitFor(Particle.disconnected, 30000));
+    Particle.connect();
+    assertTrue(waitFor(Particle.connected, HAL_PLATFORM_MAX_CLOUD_CONNECT_TIME));
+    serverKeyChanged = false;
+}
+
 #if HAL_PLATFORM_ENV
 test(02_clear_env) {
     System.clearEnv(false /* reset */);
@@ -156,14 +235,6 @@ test(02_clear_env) {
 }
 
 #endif // HAL_PLATFORM_ENV
-
-test(02a_sync_device_public_key) {
-    uint8_t key[DCT_ALT_DEVICE_PUBLIC_KEY_SIZE] = {};
-    assertEqual(dct_read_app_data_copy(DCT_ALT_DEVICE_PUBLIC_KEY_OFFSET, key, sizeof(key)), 0);
-    char hex[sizeof(key) * 2 + 1] = {};
-    toHex(key, sizeof(key), hex, sizeof(hex));
-    assertEqual(0, pushMailboxMsg(hex, 5000));
-}
 
 #if HAL_PLATFORM_ENV
 test(03_restore_cloud_after_env_clear) {
