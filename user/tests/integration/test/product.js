@@ -8,6 +8,28 @@ function randomProductVersion() {
 }
 
 /**
+ * Find the device's product ID.
+ *
+ * @param {string} deviceId Device ID.
+ * @param {Particle} api API client.
+ * @returns {Promise<number|null>} Product ID, or `null` if the device is not in a product.
+ */
+async function findProductId({ deviceId, api }) {
+	let productId = productsByDeviceId.get(deviceId);
+	if (productId !== undefined) {
+		return productId;
+	}
+	const { body: dev } = await api.getDevice({ deviceId });
+	if (typeof dev.product_id !== 'number' || dev.product_id === dev.platform_id) {
+		return null;
+	}
+	productId = dev.product_id;
+	console.log('Product ID:', productId);
+	productsByDeviceId.set(deviceId, productId);
+	return productId;
+}
+
+/**
  * Get the device's product ID.
  *
  * @param {string} deviceId Device ID.
@@ -15,18 +37,11 @@ function randomProductVersion() {
  * @returns {Promise<number>} Product ID.
  */
 async function getProductId({ deviceId, api }) {
-	let productId = productsByDeviceId.get(deviceId);
-	if (productId !== undefined) {
-		return productId;
-	}
-	const { body: dev } = await api.getDevice({ deviceId });
-	if (typeof dev.product_id !== 'number' || dev.product_id === dev.platform_id) {
+	const productId = await findProductId({ deviceId, api });
+	if (productId === null) {
 		throw new Error('Device is not in a product');
 	}
-	productId = dev.product_id;
-	console.log('Product ID:', productId);
-	productsByDeviceId.set(deviceId, productId);
-	return dev.product_id;
+	return productId;
 }
 
 /**
@@ -145,6 +160,7 @@ function clearProductCache({ deviceId }) {
 }
 
 module.exports = {
+	findProductId,
 	getProductId,
 	generateDeviceGroup,
 	generateProductVersion,
