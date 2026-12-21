@@ -120,6 +120,7 @@ struct DecodedCString {
         cb->funcs.decode = [](pb_istream_t* strm, const pb_field_iter_t* field, void** arg) {
             const size_t n = strm->bytes_left;
             const auto str = (DecodedCString*)*arg;
+            free(str->data);
             str->data = (char*)malloc(n + 1);
             if (!str->data) {
                 return false;

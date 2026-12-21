@@ -150,7 +150,7 @@ int joinNewNetwork(ctrl_request* req) {
             return 0;
         }, &networks));
         for (auto network : networks) {
-            if (!strcmp(dSsid.data, network.ssid())) {
+            if (dSsid.data && !strcmp(dSsid.data, network.ssid())) {
                 conf.security((WifiSecurity)network.security());
                 break;
             }
