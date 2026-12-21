@@ -4,6 +4,9 @@
 
 #include "dct.h"
 #include "str_util.h"
+#include "check.h"
+#include "spark_wiring_json.h"
+#include "system_control.h"
 
 #include "unit-test/unit-test.h"
 
@@ -18,10 +21,12 @@ const system_tick_t CONNECT_TIMEOUT = HAL_PLATFORM_MAX_CLOUD_CONNECT_TIME;
 const system_tick_t DISCONNECT_TIMEOUT = 30 * 1000;
 
 // How long to wait for the key rotation after connecting to the cloud before reconnecting
-const system_tick_t KEY_ROTATION_ATTEMPT_TIMEOUT = 10 * 1000;
+const system_tick_t KEY_ROTATION_ATTEMPT_TIMEOUT = 30 * 1000;
 
 // Overall time to wait for the key rotation, including the time it takes the user to start it
 const system_tick_t KEY_ROTATION_TOTAL_TIMEOUT = 30 * 60 * 1000;
+
+system_tick_t keyRotationTotalTimeout = KEY_ROTATION_TOTAL_TIMEOUT;
 
 bool pushKey(size_t offs, size_t size) {
     std::unique_ptr<char[]> key(new(std::nothrow) char[size]);
@@ -55,7 +60,30 @@ bool disconnect() {
     return waitFor(Particle.disconnected, DISCONNECT_TIMEOUT);
 }
 
+int setKeyRotationTimeout(ctrl_request* req) {
+    const auto data = JSONValue::parse(req->request_data, req->request_size);
+    CHECK_TRUE(data.isObject(), SYSTEM_ERROR_BAD_DATA);
+    bool cmd = false;
+    int timeout = 0;
+    JSONObjectIterator it(data);
+    while (it.next()) {
+        if (it.name() == "c") {
+            cmd = it.value().toString() == "T";
+        } else if (it.name() == "t") {
+            timeout = it.value().toInt();
+        }
+    }
+    CHECK_TRUE(cmd, SYSTEM_ERROR_NOT_SUPPORTED);
+    CHECK_TRUE(timeout > 0, SYSTEM_ERROR_INVALID_ARGUMENT);
+    keyRotationTotalTimeout = timeout;
+    return 0;
+}
+
 } // namespace
+
+int test_app_ctrl_request_handler(ctrl_request* req) {
+    return setKeyRotationTimeout(req);
+}
 
 test(01_get_original_keys) {
     // Validate that the device can connect using the current key
@@ -72,7 +100,7 @@ test(02_wait_for_key_rotation) {
     Test::out->println("Waiting for the key rotation to start");
     bool pending = false;
     auto t1 = millis();
-    while (millis() - t1 < KEY_ROTATION_TOTAL_TIMEOUT) {
+    while (millis() - t1 < keyRotationTotalTimeout) {
         if (connect() && waitFor(System.resetPending, KEY_ROTATION_ATTEMPT_TIMEOUT)) {
             pending = true;
             break;

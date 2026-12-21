@@ -23,7 +23,7 @@ const system_tick_t CONNECT_TIMEOUT = HAL_PLATFORM_MAX_CLOUD_CONNECT_TIME;
 const system_tick_t DISCONNECT_TIMEOUT = 30 * 1000;
 
 // How long to wait for the key rotation after connecting to the cloud before reconnecting
-const system_tick_t KEY_ROTATION_ATTEMPT_TIMEOUT = 10 * 1000;
+const system_tick_t KEY_ROTATION_ATTEMPT_TIMEOUT = 30 * 1000;
 
 // Overall time to wait for the key rotation, including the time it takes the user to start it
 const system_tick_t KEY_ROTATION_TOTAL_TIMEOUT = 30 * 60 * 1000;

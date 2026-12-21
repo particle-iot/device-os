@@ -10,16 +10,22 @@
  *
  * To run the test, set the `DEVICE_KEY_ROTATION_TEST` environment variable to 1. When the test
  * prints a message asking to start the key rotation, start it for the device in the cloud.
+ *
+ * `DEVICE_KEY_ROTATION_TIMEOUT` sets how long to wait for the key rotation, in minutes (default: 30).
  */
 suite('Device key rotation');
 
 platform('gen3', 'gen4');
 systemThread('enabled');
 
-timeout(30 * 60 * 1000); // See KEY_ROTATION_TOTAL_TIMEOUT in connect.cpp
-
 const { getKeys, validateKeys } = require('../common');
 const { isEnvFlagSet } = require('../../../test/env');
+
+const TEST_REQUEST_TYPE = 10; // CTRL_REQUEST_APP_CUSTOM
+
+const rotationTimeout = (Number(process.env.DEVICE_KEY_ROTATION_TIMEOUT) || 30) * 60 * 1000;
+
+timeout(rotationTimeout + 5 * 60 * 1000);
 
 let origPrivKey;
 let device;
@@ -36,9 +42,13 @@ test('01_get_original_keys', async function() {
 	const [privKey, pubKey] = getKeys(device);
 	validateKeys(privKey, pubKey);
 	origPrivKey = privKey;
+	const usbDev = await device.getUsbDevice();
+	const rep = await usbDev.sendControlRequest(TEST_REQUEST_TYPE, Buffer.from(JSON.stringify({ c: 'T', t: rotationTimeout })));
+	expect(rep.result).to.equal(0);
 	console.log(`
 **************************************************************
-Start the key rotation for device ${device.id} now
+Start the key rotation for device ${device.id} (${device.name || device.platform.name}) now
+Waiting up to ${rotationTimeout / 60000} minutes
 **************************************************************
 `);
 });
