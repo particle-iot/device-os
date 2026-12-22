@@ -5,6 +5,7 @@
 #include "mbedtls_util.h"
 #include "file_util.h"
 #include "random.h"
+#include "rng_hal.h"
 #include "scope_guard.h"
 #include "check.h"
 
@@ -215,6 +216,7 @@ int DeviceKeyManager::generateKey(EcpPrivateKey& key) {
     if (!privData) {
         return SYSTEM_ERROR_NO_MEMORY;
     }
+    hal_rng_reseed(nullptr);
     int r = gen_ec_key_with_size((uint8_t*)privData.get(), bufSize, mbedtls_default_rng, nullptr /* p_rng */);
     if (r <= 0) {
         return SYSTEM_ERROR_CRYPTO;

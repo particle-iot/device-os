@@ -21,6 +21,7 @@
 #include "device_key_manager.h"
 #include "file_util.h"
 #include "filesystem.h"
+#include "rng_hal.h"
 #include "system_error.h"
 
 #include "mock/dct_hal_mock.h"
@@ -144,6 +145,8 @@ std::string derivePublicKey(const CryptoKey& privKey) {
     return std::string((const char*)buf + sizeof(buf) - r, r);
 }
 
+int g_reseedResult = 0;
+
 } // namespace
 
 // Fakes for the platform functions used by the code under test
@@ -154,8 +157,13 @@ int mbedtls_default_rng(void*, unsigned char* data, size_t size) {
     return 0;
 }
 
+int hal_rng_reseed(void*) {
+    return g_reseedResult;
+}
+
 TEST_CASE("DeviceKeyManager") {
     resetFilesystem();
+    g_reseedResult = 0;
 
     particle::system::test::validationResetMarker() = 0;
 
@@ -392,6 +400,13 @@ TEST_CASE("DeviceKeyManager") {
             REQUIRE(mgr.generateKey(key1) == 0);
             REQUIRE(mgr.generateKey(key2) == 0);
             CHECK(keyData(key1) != keyData(key2));
+        }
+
+        SECTION("generates a key if reseeding fails") {
+            g_reseedResult = SYSTEM_ERROR_TIMEOUT;
+            EcpPrivateKey key;
+            REQUIRE(mgr.generateKey(key) == 0);
+            CHECK(key.isValid());
         }
 
         SECTION("doesn't store the generated key as the candidate key") {

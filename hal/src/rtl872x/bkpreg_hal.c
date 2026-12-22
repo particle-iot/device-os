@@ -20,8 +20,8 @@
 #include "hw_config.h"
 #include "rtl8721d.h"
 
-const size_t HAL_BACKUP_REGISTER_NUM = 10;
-static uint32_t* hal_backup_reg_location = (uint32_t*)((uintptr_t)&system_flags + sizeof(system_flags));
+#define HAL_BACKUP_REGISTER_NUM 10
+__attribute__((section(".retained_backup_registers"))) static uint32_t backupRegisters[HAL_BACKUP_REGISTER_NUM];
 
 // NOTE: we still have an option of using actual backup registers available on RTL872X
 // We made sure to free up all of them except for BKUP_REG0
@@ -36,14 +36,14 @@ int32_t HAL_Core_Backup_Register(uint32_t reg) {
 void HAL_Core_Write_Backup_Register(uint32_t reg, uint32_t data) {
     int32_t idx = HAL_Core_Backup_Register(reg);
     if (idx != -1) {
-        hal_backup_reg_location[idx] = data;
+        backupRegisters[idx] = data;
     }
 }
 
 uint32_t HAL_Core_Read_Backup_Register(uint32_t reg) {
     int32_t idx = HAL_Core_Backup_Register(reg);
     if (idx != -1) {
-        return hal_backup_reg_location[idx];
+        return backupRegisters[idx];
     }
     return 0xffffffff;
 }

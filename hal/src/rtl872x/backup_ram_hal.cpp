@@ -21,8 +21,6 @@
 #include "check.h"
 #include "hw_config.h"
 #include "platform_headers.h"
-#include "dct_hal.h"
-#include "dct.h"
 #include "logging.h"
 #include "rtl8721d.h"
 #include "static_recursive_mutex.h"
@@ -50,8 +48,9 @@ const char* const backupRamFilePath = "/sys/backup_ram.bin";
 using namespace particle;
 
 int saveBackupRamFile() {
-    const int r = SimpleFileStorage::save(backupRamFilePath, &platform_backup_ram_all_start,
-            (size_t)&platform_backup_ram_persisted_flash_size);
+    SimpleFileStorage file(backupRamFilePath);
+    CHECK(file.save(&platform_backup_ram_all_start, (size_t)&platform_backup_ram_persisted_flash_size));
+    const int r = file.sync();
     if (r >= 0) {
         persistedCrc = Compute_CRC32((const uint8_t*)&platform_backup_ram_all_start, (size_t)&platform_backup_ram_persisted_flash_size, nullptr);
     }
@@ -117,8 +116,6 @@ private:
 
 int hal_backup_ram_init(void) {
     // NOTE: using SDK API here as last reset info in core_hal is initialized later
-    platform_system_flags_t dctFlags = {};
-    dct_read_app_data_copy(DCT_SYSTEM_FLAGS_OFFSET, &dctFlags, DCT_SYSTEM_FLAGS_SIZE);
     // In case of software reset or watchdog reset (software reset also uses watchdog reset),
     // RAM is preserved and we may end up restoring stale data out of flash instead.
     // Check g_backupRamValidMarker value which resides in system retained area, if it's valid
@@ -128,10 +125,8 @@ int hal_backup_ram_init(void) {
     });
     if ((g_backupRamValidMarker != HAL_BACKUP_RAM_VALID_VALUE) &&
             ((BOOT_Reason() & BIT_BOOT_DSLP_RESET_HAPPEN) ||
-             (SYSTEM_FLAG(restore_backup_ram) & SYSTEM_FLAG_RESTOR_BACKUP_RAM_MASK) ||
-             (dctFlags.restore_backup_ram & SYSTEM_FLAG_RESTOR_BACKUP_RAM_MASK))) {
+             (SYSTEM_FLAG(restore_backup_ram) & SYSTEM_FLAG_RESTOR_BACKUP_RAM_MASK))) {
         SYSTEM_FLAG(restore_backup_ram) &= ~SYSTEM_FLAG_RESTOR_BACKUP_RAM_MASK;
-        dct_write_app_data(&system_flags, DCT_SYSTEM_FLAGS_OFFSET, DCT_SYSTEM_FLAGS_SIZE);
         // Woke up from deep sleep
         if (loadBackupRamFile() != SYSTEM_ERROR_NONE) {
             // Nothing to restore
@@ -170,13 +165,9 @@ int hal_backup_ram_sync(void* reserved) {
     if (crc == persistedCrc) {
         return SYSTEM_ERROR_NONE;
     }
-    if (!(SYSTEM_FLAG(restore_backup_ram) & SYSTEM_FLAG_RESTOR_BACKUP_RAM_MASK)) {
-        SYSTEM_FLAG(restore_backup_ram) |= SYSTEM_FLAG_RESTOR_BACKUP_RAM_MASK;
-        dct_write_app_data(&system_flags, DCT_SYSTEM_FLAGS_OFFSET, DCT_SYSTEM_FLAGS_SIZE);
-    }
+    SYSTEM_FLAG(restore_backup_ram) |= SYSTEM_FLAG_RESTOR_BACKUP_RAM_MASK;
     CHECK(saveBackupRamFile());
 
-    // We don't care about this bit in DCT
     SYSTEM_FLAG(restore_backup_ram) &= ~SYSTEM_FLAG_SESSION_DATA_STALE_MASK;
     return SYSTEM_ERROR_NONE;
 }
