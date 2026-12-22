@@ -582,5 +582,5 @@ size_t xPortGetBlockSize ( void* ptr )
     configASSERT( ((ptr > ucHeap) && (ptr < ucHeapEnd)) );
 
     BlockLink_t* b = (BlockLink_t*) (((uint8_t*)ptr) - xHeapStructSize);
-    return b->xBlockSize;
+    return (b->xBlockSize & ~xBlockAllocatedBit) - xHeapStructSize;
 }

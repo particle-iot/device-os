@@ -2,6 +2,7 @@
 
 #if HAL_PLATFORM_FREERTOS
 
+#include <algorithm>
 #include <cstdlib>
 #include <cstring>
 
@@ -56,9 +57,13 @@ void _cfree_r(struct _reent* r, void* ptr) {
 }
 
 void* _calloc_r(struct _reent* r, size_t n, size_t elem) {
-    void* ptr = _malloc_r(r, (size_t)(n * elem));
+    size_t size = 0;
+    if (__builtin_mul_overflow(n, elem, &size)) {
+        return NULL;
+    }
+    void* ptr = _malloc_r(r, size);
     if (ptr != NULL) {
-        memset(ptr, 0, (size_t)(elem * n));
+        memset(ptr, 0, size);
     }
     return ptr;
 }
@@ -76,7 +81,7 @@ void* _realloc_r(struct _reent* r, void *ptr, size_t newsize) {
     void *p = pvPortMalloc(newsize);
     if (p) {
         if (ptr != NULL) {
-            memcpy(p, ptr, newsize);
+            memcpy(p, ptr, std::min(newsize, xPortGetBlockSize(ptr)));
             vPortFree(ptr);
         }
     }

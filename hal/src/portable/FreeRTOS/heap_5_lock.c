@@ -850,5 +850,5 @@ size_t xPortGetBlockSize ( void* ptr )
 
 	puc -= xHeapStructSize;
 	pxLink = ( void * ) puc;
-    return pxLink->xBlockSize;
+    return (pxLink->xBlockSize & ~heapBLOCK_ALLOCATED_BITMASK) - xHeapStructSize;
 }
