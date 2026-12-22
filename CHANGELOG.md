@@ -1,3 +1,84 @@
+## 6.6.1
+
+### FEATURES
+
+- Device key rotation [#2966](https://github.com/particle-iot/device-os/pull/2966)
+- [Cellular] Support the EG916Q-GL modem [#2970](https://github.com/particle-iot/device-os/pull/2970) [#2975](https://github.com/particle-iot/device-os/pull/2975)
+
+### ENHANCEMENTS
+
+- [WiFi] connection backoff (up to 1 minute) instead of constantly retrying [#2969](https://github.com/particle-iot/device-os/pull/2969)
+- [Gen 4] Specific `SYSTEM_ERROR_WIFI_*` errors when connecting to a WiFi network fails, e.g. wrong password or network not found [#2969](https://github.com/particle-iot/device-os/pull/2969)
+- [Cellular] [Quectel] eSIM profile download reliability improvements (`AT+CSIM` echo handling, no modem resets or profile checks mid-download) [#2978](https://github.com/particle-iot/device-os/pull/2978)
+- `rand()` is seeded by default in all threads [#2981](https://github.com/particle-iot/device-os/pull/2981)
+- [system] Synchronous system calls no longer allocate memory on heap [#2979](https://github.com/particle-iot/device-os/pull/2979)
+- [Gen 4] USB: automatically recover when the device stops responding to USB requests [#2974](https://github.com/particle-iot/device-os/pull/2974)
+- [Gen 4] BLE: `BLE.scanning()` no longer blocks while other BLE operations are in progress [#2977](https://github.com/particle-iot/device-os/pull/2977)
+- [Gen 4] RNG: keep the runtime seed in retention RAM [#2966](https://github.com/particle-iot/device-os/pull/2966)
+- [Gen 4] Avoid extra DCT writes when saving backup RAM [#2966](https://github.com/particle-iot/device-os/pull/2966)
+
+### BUGFIXES
+
+- Fix `CloudEvent` getting stuck in `SENDING` state on a flaky connection, leaking memory and eventually blocking all publishes (application needs to be rebuilt) [#2971](https://github.com/particle-iot/device-os/pull/2971)
+- Fix recursion when calling `CloudEvent::publish()` from `onStatusChange` to retry a failed event [#2971](https://github.com/particle-iot/device-os/pull/2971)
+- [system] Fix cloud session not being resumed after a failed `CloudEvent` or Ledger send, causing a full handshake on reconnect [#2971](https://github.com/particle-iot/device-os/pull/2971)
+- [system] Fix the next cloud message being lost after a failed send [#2971](https://github.com/particle-iot/device-os/pull/2971)
+- [system] CoAP v2: fix requests completing twice or never completing on errors [#2971](https://github.com/particle-iot/device-os/pull/2971)
+- [system] CoAP v2: fix request timeouts not being enforced [#2971](https://github.com/particle-iot/device-os/pull/2971)
+- [system] Fix memory leaks in cloud function, variable and Ledger callbacks when the application thread is busy [#2971](https://github.com/particle-iot/device-os/pull/2971)
+- [system] Fix a crash when disconnecting from the cloud in a Ledger sync callback with `SYSTEM_THREAD(DISABLED)` [#2971](https://github.com/particle-iot/device-os/pull/2971)
+- [system] Fix a null pointer read when resuming a cloud session [#2971](https://github.com/particle-iot/device-os/pull/2971)
+- [system] Fix `Particle.function()`, `Particle.variable()` and other system calls crashing when out of memory [#2979](https://github.com/particle-iot/device-os/pull/2979)
+- Fix `std::shared_ptr` reference counting not being thread-safe, causing memory leaks and crashes in `Particle.publish()`, BLE and `TCPClient` [#2983](https://github.com/particle-iot/device-os/pull/2983)
+- Fix a panic when multiple threads initialize the same function-local static variable [#2979](https://github.com/particle-iot/device-os/pull/2979)
+- Fix `System.waitCondition()` and `waitFor()` returning `false` if the condition is met only briefly [1d9dc74](https://github.com/particle-iot/device-os/commit/1d9dc748a)
+- Fix `calloc()` returning a buffer that is too small when the requested size overflows [a768f17](https://github.com/particle-iot/device-os/commit/a768f1798)
+- Fix `realloc()` reading past the end of the original buffer when growing it [a768f17](https://github.com/particle-iot/device-os/commit/a768f1798)
+- [WiFi] [Ethernet] Fix devices using identical DHCP transaction IDs after power up [#2981](https://github.com/particle-iot/device-os/pull/2981)
+- Fix some DCT write errors not being reported [#2966](https://github.com/particle-iot/device-os/pull/2966)
+- [Gen 4] Fix an issue with WiFi no longer receiving data or finding networks until reset, triggered by external flash reads under traffic [#2977](https://github.com/particle-iot/device-os/pull/2977)
+- [Gen 4] Fix crashes on malformed or unusual 802.11k/v requests from certain WiFi access points [#2969](https://github.com/particle-iot/device-os/pull/2969)
+- [Gen 4] Fix BLE connections being dropped when there are no WiFi networks in range [#2969](https://github.com/particle-iot/device-os/pull/2969)
+- [Gen 4] Fix occasional WiFi driver crashes when repeatedly connecting and disconnecting [#2969](https://github.com/particle-iot/device-os/pull/2969) [realtek_ambd_sdk_public#9](https://github.com/particle-iot/realtek_ambd_sdk_public/pull/9)
+- [Gen 4] Fix WiFi firmware not stopping when both WiFi and BLE are turned off [#2984](https://github.com/particle-iot/device-os/pull/2984)
+- [Gen 4] Fix external flash reads occasionally corrupting concurrent eFuse reads, causing invalid `System.hardwareInfo()`, MAC addresses and `analogRead()` values [#2980](https://github.com/particle-iot/device-os/pull/2980)
+- [Gen 3] Fix the device freezing when seeking backwards in an asset while low on memory [c69ef58](https://github.com/particle-iot/device-os/commit/c69ef589e)
+- [Gen 3] BLE: fix scan result callback being called after `BLE.stopScanning()` or `BLE.scan()` returns [#2977](https://github.com/particle-iot/device-os/pull/2977)
+- [Gen 4] BLE: fix freezes when stopping a scan from the scan result callback or turning BLE off while scanning [#2977](https://github.com/particle-iot/device-os/pull/2977)
+- [Gen 4] BLE: fix scanning no longer working after a scan fails to start [#2977](https://github.com/particle-iot/device-os/pull/2977)
+- [Gen 4] Fix WiFi not receiving any data during a BLE scan if BLE has been turned off and on while connected [48f42a4](https://github.com/particle-iot/device-os/commit/48f42a4a2)
+- [Gen 4] Fix a crash when `hal_spi_acquire()` is called before `hal_spi_init()` [#2969](https://github.com/particle-iot/device-os/pull/2969)
+- [Gen 4] USB: fix "Device not found" errors in Particle CLI after a USB request is interrupted [#2974](https://github.com/particle-iot/device-os/pull/2974)
+- [Gen 4] USB: fix the device losing cloud connection when the host writes to `Serial` without reading from it [#2974](https://github.com/particle-iot/device-os/pull/2974)
+- [Gen 4] USB: fix `Serial` TX timeouts interrupting USB control requests [#2974](https://github.com/particle-iot/device-os/pull/2974)
+- [Gen 4] USB: fix a possible freeze when USB is detached or re-initialized [a53e868](https://github.com/particle-iot/device-os/commit/a53e86888)
+- [system] Fix all USB control requests failing as busy after a single abandoned request [#2974](https://github.com/particle-iot/device-os/pull/2974)
+- [Boron / B SoM / E404X / M SoM] Fix `particle usb network-interfaces` and `particle wifi list` failing with "Unknown error" [d21fbe3](https://github.com/particle-iot/device-os/commit/d21fbe394)
+- USB and control request handling fixes (request direction, CDC class requests, descriptor sizes, string fields) [#2982](https://github.com/particle-iot/device-os/pull/2982)
+- [bootloader] DFU: fix handling of transfers larger than `wTransferSize`, MS OS and string descriptors [#2982](https://github.com/particle-iot/device-os/pull/2982)
+- [bootloader] DFU: fix handling of bootloader, system part and OTA flash regions [#2982](https://github.com/particle-iot/device-os/pull/2982)
+- [Cellular] Fix the modem being reset right after registering on the network if registration takes longer than 10 minutes [95ce057](https://github.com/particle-iot/device-os/commit/95ce057b5)
+- [Cellular] [BG95] Disable CMUX flow control when running low on packet buffers, some modem firmware versions stop sending data after it is used [3f0059a](https://github.com/particle-iot/device-os/commit/3f0059a1b)
+- [Cellular] [Quectel] Fix a possible crash if the modem stops responding while checking eSIM profiles [ab4c828](https://github.com/particle-iot/device-os/commit/ab4c82896)
+- [Cellular] [Quectel] Avoid re-initializing the modem after a single AT command timeout [#2978](https://github.com/particle-iot/device-os/pull/2978)
+- [Cellular] [Quectel] Fix `AT+CFUN` errors being ignored on modem initialization [#2978](https://github.com/particle-iot/device-os/pull/2978)
+- [M SoM] Fix modem type detection from logical eFuse [#2970](https://github.com/particle-iot/device-os/pull/2970)
+- [build] Fix local builds on Windows producing invalid binaries (missing CRC and SHA-256) [#2976](https://github.com/particle-iot/device-os/pull/2976)
+
+### INTERNAL
+
+- [ci] test-build-system: test prtcl builds with -j1 and -jN; bump buildscripts/buildtools; bump firmware buildpack builder [#2973](https://github.com/particle-iot/device-os/pull/2973)
+- [ci] Verify CRC and SHA-256 of module binaries [#2976](https://github.com/particle-iot/device-os/pull/2976)
+- [build] Fail the build if module CRC and SHA-256 cannot be generated [#2976](https://github.com/particle-iot/device-os/pull/2976)
+- [hal] `HAL_PLATFORM_NULL_POINTER_TRAP` option to trap null pointer accesses, enabled in debug builds [#2971](https://github.com/particle-iot/device-os/pull/2971)
+- [Cellular] [Quectel] `cellular_request_idle()` unstable API to keep the radio off while loading an eSIM profile [#2978](https://github.com/particle-iot/device-os/pull/2978)
+- [system] CoAP v2: allow sending system messages right after the handshake [#2966](https://github.com/particle-iot/device-os/pull/2966)
+- [Gen 3] Flash space savings: compile out lwIP debug code and unused nrfx drivers in the bootloader [#2966](https://github.com/particle-iot/device-os/pull/2966)
+- [Gen 4] Move radio and coexistence code into `rtl_radio` [#2969](https://github.com/particle-iot/device-os/pull/2969)
+- [services] `PP_COUNT`/`PP_FOR_EACH` support up to 160 arguments [#2969](https://github.com/particle-iot/device-os/pull/2969)
+- [third_party] `freertos`: backport `configTLS_BLOCK_TYPE` and `configINIT_TLS_BLOCK` from upstream [#2981](https://github.com/particle-iot/device-os/pull/2981) [freertos#6](https://github.com/particle-iot/freertos/pull/6)
+- [GCC] Fix CoAP option data offset on 64-bit hosts [#2971](https://github.com/particle-iot/device-os/pull/2971)
+
 ## 6.6.1-rc.1
 
 ### FEATURES
