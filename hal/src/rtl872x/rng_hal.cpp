@@ -39,7 +39,7 @@ const size_t REFRESH_SIZE = 8;
 const int ENTROPY_READ_ATTEMPTS = 3;
 const int RESEED_INTERVAL = 1000000;
 const uint32_t RETAINED_SEED_MAGIC = 0x524e4753;
-const uint8_t RETAINED_SEED_VERSION = 1;
+const uint8_t RETAINED_SEED_VERSION = 2;
 
 struct RetainedSeed {
     uint32_t magic;
@@ -51,7 +51,8 @@ struct RetainedSeed {
 static_assert(sizeof(RetainedSeed) == 40, "Invalid retained seed size");
 static_assert(alignof(RetainedSeed) == 4, "Invalid retained seed alignment");
 
-retained_system RetainedSeed retainedSeed;
+__attribute__((section(".retained_rng_seed"))) RetainedSeed runtimeSeed;
+retained_system RetainedSeed backupSeed;
 
 mbedtls_ctr_drbg_context drbg = {};
 StaticRecursiveMutex drbgMutex;
@@ -85,6 +86,27 @@ int entropyPoll(void*, unsigned char* data, size_t size) {
     return SYSTEM_ERROR_NONE;
 }
 
+int reseedDrbg() {
+    SCOPE_GUARD({
+        memset(seedMaterial, 0, sizeof(seedMaterial));
+    });
+    CHECK(readEntropy(seedMaterial, sizeof(seedMaterial), sizeof(seedMaterial) * 8));
+    seedMaterialReady = true;
+    return mbedtls_ctr_drbg_reseed(&drbg, nullptr, 0);
+}
+
+bool isSeedValid(const RetainedSeed& seed) {
+    return seed.magic == RETAINED_SEED_MAGIC && seed.version == RETAINED_SEED_VERSION;
+}
+
+int generateSeed(RetainedSeed& seed) {
+    seed.magic = 0;
+    CHECK(mbedtls_ctr_drbg_random(&drbg, seed.data, sizeof(seed.data)));
+    seed.version = RETAINED_SEED_VERSION;
+    seed.magic = RETAINED_SEED_MAGIC;
+    return SYSTEM_ERROR_NONE;
+}
+
 int initDrbg() {
     if (drbgReady) {
         return SYSTEM_ERROR_NONE;
@@ -94,11 +116,11 @@ int initDrbg() {
     SCOPE_GUARD({
         memset(seedMaterial, 0, sizeof(seedMaterial));
     });
-    const bool haveRetainedSeed = (retainedSeed.magic == RETAINED_SEED_MAGIC &&
-            retainedSeed.version == RETAINED_SEED_VERSION);
-    if (haveRetainedSeed) {
-        memcpy(seedMaterial, retainedSeed.data, sizeof(retainedSeed.data));
-        retainedSeed.magic = 0;
+    const bool haveRuntimeSeed = isSeedValid(runtimeSeed);
+    const bool haveBackupSeed = isSeedValid(backupSeed);
+    if (haveRuntimeSeed || haveBackupSeed) {
+        memcpy(seedMaterial, haveRuntimeSeed ? runtimeSeed.data : backupSeed.data, RETAINED_SEED_SIZE);
+        runtimeSeed.magic = 0;
         const int ret = readEntropy(seedMaterial + RETAINED_SEED_SIZE, REFRESH_SIZE, REFRESH_SIZE * 8);
         if (ret) {
             LOG(ERROR, "rng: entropy refresh failed: %d", ret);
@@ -119,14 +141,17 @@ int initDrbg() {
     CHECK(mbedtls_ctr_drbg_seed(&drbg, entropyPoll, nullptr, nullptr, 0));
     mbedtls_ctr_drbg_set_reseed_interval(&drbg, RESEED_INTERVAL);
 
-    retainedSeed.magic = 0;
-    CHECK(mbedtls_ctr_drbg_random(&drbg, retainedSeed.data, sizeof(retainedSeed.data)));
-    retainedSeed.version = RETAINED_SEED_VERSION;
-    retainedSeed.magic = RETAINED_SEED_MAGIC;
-
-    if (!haveRetainedSeed) {
-        CHECK(hal_backup_ram_sync(nullptr));
+    if (!haveRuntimeSeed || !haveBackupSeed) {
+        CHECK(generateSeed(backupSeed));
+        const int ret = hal_backup_ram_sync(nullptr);
+        if (ret) {
+            LOG(ERROR, "rng: failed to store seed: %d", ret);
+            if (!haveRuntimeSeed && haveBackupSeed) {
+                CHECK(reseedDrbg());
+            }
+        }
     }
+    CHECK(generateSeed(runtimeSeed));
 
     drbgReady = true;
     return SYSTEM_ERROR_NONE;
@@ -158,7 +183,8 @@ int hal_rng_reseed(void* reserved) {
     SPARK_ASSERT(!hal_interrupt_is_isr());
     SPARK_ASSERT(drbgReady);
     std::lock_guard<StaticRecursiveMutex> lk(drbgMutex);
-    return mbedtls_ctr_drbg_reseed(&drbg, nullptr, 0);
+    CHECK(reseedDrbg());
+    return generateSeed(runtimeSeed);
 }
 
 extern "C" int __wrap_rtw_get_random_bytes(void* data, uint32_t size) {

@@ -94,3 +94,4 @@ catch_discover_tests( ${target_name}
 
 add_subdirectory(ledger)
 add_subdirectory(threading)
+add_subdirectory(device_key_manager)

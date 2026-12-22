@@ -36,6 +36,9 @@ extern "C" {
  */
 int gen_ec_key(uint8_t* buffer, size_t max_length, int (*f_rng) (void *, uint8_t* buf, size_t len), void *p_rng);
 
+// Same as `gen_ec_key()` but returns the size of the generated key
+int gen_ec_key_with_size(uint8_t* buffer, size_t max_length, int (*f_rng) (void *, uint8_t* buf, size_t len), void *p_rng);
+
 int extract_public_ec_key(uint8_t* buffer, size_t max_length, const uint8_t* private_key);
 int extract_public_ec_key_length(uint8_t* buffer, size_t max_length, const uint8_t* private_key, size_t private_key_len);
 size_t determine_der_length(const uint8_t* key, size_t max_len);

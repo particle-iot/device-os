@@ -21,10 +21,12 @@
 #include "unit-test/unit-test.h"
 
 #include "rng_hal.h"
+#include "scope_guard.h"
 #include "spark_wiring_json.h"
 #include "system_control.h"
 
 #if HAL_PLATFORM_RTL872X
+#include <fcntl.h>
 #include <sys/stat.h>
 #include <unistd.h>
 #endif
@@ -43,7 +45,7 @@ const uint32_t REPLAY_MAGIC = 0x5a5a5a5a;
 const char* const backupRamFilePath = "/sys/backup_ram.bin";
 
 const uint32_t retainedSeedMagic = 0x524e4753;
-const uint8_t retainedSeedVersion = 1;
+const uint8_t retainedSeedVersion = 2;
 const size_t retainedSeedStructSize = 40;
 const size_t retainedSeedDataOffset = 8;
 
@@ -51,12 +53,14 @@ const size_t retainedSeedDataOffset = 8;
 
 extern "C" uintptr_t platform_backup_ram_all_start[];
 extern "C" uintptr_t platform_backup_ram_all_end;
+extern "C" uintptr_t platform_system_retention_ram_start[];
+extern "C" uintptr_t platform_system_retention_ram_end;
 
 namespace {
 
-uint8_t* findRetainedSeed() {
-    auto p = reinterpret_cast<uint8_t*>(platform_backup_ram_all_start);
-    const auto end = reinterpret_cast<uint8_t*>(&platform_backup_ram_all_end);
+uint8_t* findSeed(void* startAddr, void* endAddr) {
+    auto p = static_cast<uint8_t*>(startAddr);
+    const auto end = static_cast<uint8_t*>(endAddr);
     for (; p + retainedSeedStructSize <= end; ++p) {
         uint32_t magic = 0;
         memcpy(&magic, p, sizeof(magic));
@@ -66,11 +70,21 @@ uint8_t* findRetainedSeed() {
     }
     return nullptr;
 }
+
+uint8_t* findRuntimeSeed() {
+    return findSeed(platform_system_retention_ram_start, &platform_system_retention_ram_end);
+}
+
+uint8_t* findBackupSeed() {
+    return findSeed(platform_backup_ram_all_start, &platform_backup_ram_all_end);
+}
+
+static retained uint32_t corruptedSeedStream[8];
+static retained uint8_t previousBackupSeed[32];
 #endif
 
 static retained uint32_t previousStream[8];
 static retained uint32_t replayState;
-static retained uint32_t corruptedSeedStream[8];
 
 int rngDumpRequest(ctrl_request* req) {
     bool command = false;
@@ -154,6 +168,9 @@ test(RNG_03_host_side_statistical_analysis) {
 
 #if HAL_PLATFORM_RTL872X
 test(RNG_04_initial_generation_1) {
+    const auto seed = findRuntimeSeed();
+    assertTrue(seed != nullptr);
+    memset(seed, 0, retainedSeedStructSize);
     unlink(backupRamFilePath);
     extern uintptr_t platform_backup_ram_all_start[];
     extern uintptr_t platform_backup_ram_all_end;
@@ -189,10 +206,16 @@ test(RNG_04_initial_generation_2) {
 
 test(RNG_05_reseed_stress) {
     const int reseeds = 64;
+    const auto seed = findRuntimeSeed();
+    assertTrue(seed != nullptr);
+    uint8_t previousSeed[retainedSeedStructSize] = {};
+    memcpy(previousSeed, seed, sizeof(previousSeed));
     uint32_t previous = HAL_RNG_GetRandomNumber();
     int same = 0;
     for (int i = 0; i < reseeds; ++i) {
         assertEqual(0, hal_rng_reseed(nullptr));
+        assertNotEqual(0, memcmp(seed, previousSeed, sizeof(previousSeed)));
+        memcpy(previousSeed, seed, sizeof(previousSeed));
         const uint32_t word = HAL_RNG_GetRandomNumber();
         if (word == previous) {
             ++same;
@@ -205,7 +228,7 @@ test(RNG_05_reseed_stress) {
 test(RNG_06_seed_corruption_data_zeros) {
     // Corrupt the seed data, but not magic/version: the next boot takes the
     // warm path, seeded from garbage plus the fresh ADC refresh bytes
-    const auto seed = findRetainedSeed();
+    const auto seed = findRuntimeSeed();
     assertTrue(seed != nullptr);
     memset(seed + retainedSeedDataOffset, 0, 32);
     assertEqual(0, pushMailbox(MailboxEntry().type(MailboxEntry::Type::RESET_PENDING), 20000));
@@ -217,7 +240,7 @@ test(RNG_07_seed_corruption_data_zeros_replay) {
     // this boot and reboot: both this and the next boot are seeded from the
     // same zeros plus fresh refresh bytes, so a broken refresh harvest would
     // make the two streams identical
-    const auto seed = findRetainedSeed();
+    const auto seed = findRuntimeSeed();
     assertTrue(seed != nullptr);
     memset(seed + retainedSeedDataOffset, 0, 32);
 
@@ -246,16 +269,40 @@ test(RNG_08_seed_corruption_data_zeros_replay) {
 
 test(RNG_09_seed_corruption_struct_garbage) {
     // Corrupt the whole seed structure: the magic check must fence it off and
-    // the next boot must reseed from a full ADC harvest
-    const auto seed = findRetainedSeed();
+    // the next boot must use the backup seed and replace it
+    const auto seed = findRuntimeSeed();
     assertTrue(seed != nullptr);
     memset(seed, 0xff, retainedSeedStructSize);
+    const auto backupSeed = findBackupSeed();
+    assertTrue(backupSeed != nullptr);
+    memcpy(previousBackupSeed, backupSeed + retainedSeedDataOffset, sizeof(previousBackupSeed));
     assertEqual(0, pushMailbox(MailboxEntry().type(MailboxEntry::Type::RESET_PENDING), 20000));
-    System.reset();
+    const auto result = System.sleep(SystemSleepConfiguration().mode(SystemSleepMode::HIBERNATE).duration(5s));
+    assertEqual(result.error(), SYSTEM_ERROR_NONE);
 }
 
 test(RNG_10_seed_corruption_struct_garbage_replay) {
-    assertEqual(RESET_REASON_USER, System.resetReason());
+    assertEqual(RESET_REASON_POWER_MANAGEMENT, System.resetReason());
+    const uint8_t zeros[sizeof(previousBackupSeed)] = {};
+    assertNotEqual(0, memcmp(previousBackupSeed, zeros, sizeof(zeros)));
+    const auto seed = findBackupSeed();
+    assertTrue(seed != nullptr);
+    assertNotEqual(0, memcmp(seed + retainedSeedDataOffset, previousBackupSeed, sizeof(previousBackupSeed)));
+
+    const int fd = open(backupRamFilePath, O_RDONLY);
+    assertMoreOrEqual(fd, 0);
+    SCOPE_GUARD({
+        close(fd);
+    });
+    struct stat st = {};
+    assertEqual(0, fstat(fd, &st));
+    std::unique_ptr<uint8_t[]> data(new(std::nothrow) uint8_t[st.st_size]);
+    assertTrue(!!data);
+    assertEqual((int)read(fd, data.get(), st.st_size), (int)st.st_size);
+    const auto savedSeed = findSeed(data.get(), data.get() + st.st_size);
+    assertTrue(savedSeed != nullptr);
+    assertEqual(0, memcmp(savedSeed, seed, retainedSeedStructSize));
+
     const uint32_t first = HAL_RNG_GetRandomNumber();
     int same = 0;
     for (int i = 0; i < 100; ++i) {

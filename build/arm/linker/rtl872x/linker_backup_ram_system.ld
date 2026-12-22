@@ -3,6 +3,8 @@
         link_global_retained_system_flags = .;
         *(.retained_system_flags*)
         link_global_retained_system_flags_end = .;
+        *(.retained_backup_registers*)
+        *(.retained_rng_seed*)
     } > BACKUPSRAM_SYSTEM_FLAGS AT> APP_FLASH
 
     .backup_system :
