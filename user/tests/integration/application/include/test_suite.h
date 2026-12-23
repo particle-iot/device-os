@@ -29,6 +29,12 @@
 
 namespace particle {
 
+#if HAL_PLATFORM_RTL872X
+const size_t DEFAULT_DEVICE_LOG_BUFFER_SIZE = 256 * 1024;
+#else
+const size_t DEFAULT_DEVICE_LOG_BUFFER_SIZE = 8 * 1024;
+#endif
+
 // Custom result codes
 enum Result {
     STATUS_PASSED = 1,
@@ -67,6 +73,9 @@ public:
     TestSuiteConfig& deviceLogFilters(spark::LogCategoryFilters filters);
     const spark::LogCategoryFilters& deviceLogFilters() const;
 
+    TestSuiteConfig& deviceLogBufferSize(size_t size);
+    size_t deviceLogBufferSize() const;
+
 private:
     System_Mode_TypeDef systemMode_;
     bool systemThreadEnabled_;
@@ -75,6 +84,7 @@ private:
     bool deviceLogEnabled_;
     LogLevel deviceLogLevel_;
     spark::LogCategoryFilters deviceLogFilters_;
+    size_t deviceLogBufferSize_;
 };
 
 class TestSuite {
@@ -113,7 +123,8 @@ inline TestSuiteConfig::TestSuiteConfig() :
         clearBackupMemory_(false),
         network_(NETWORK_INTERFACE_ALL),
         deviceLogEnabled_(false),
-        deviceLogLevel_(LOG_LEVEL_ALL) {
+        deviceLogLevel_(LOG_LEVEL_ALL),
+        deviceLogBufferSize_(DEFAULT_DEVICE_LOG_BUFFER_SIZE) {
 }
 
 inline TestSuiteConfig& TestSuiteConfig::systemMode(System_Mode_TypeDef mode) {
@@ -177,6 +188,15 @@ inline TestSuiteConfig& TestSuiteConfig::deviceLogFilters(spark::LogCategoryFilt
 
 inline const spark::LogCategoryFilters& TestSuiteConfig::deviceLogFilters() const {
     return deviceLogFilters_;
+}
+
+inline TestSuiteConfig& TestSuiteConfig::deviceLogBufferSize(size_t size) {
+    deviceLogBufferSize_ = size;
+    return *this;
+}
+
+inline size_t TestSuiteConfig::deviceLogBufferSize() const {
+    return deviceLogBufferSize_;
 }
 
 inline RequestHandler* TestSuite::requestHandler() {

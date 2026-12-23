@@ -264,6 +264,11 @@ int RequestHandler::initSuite(Request* req) {
         CHECK(parseLogFilters(req->get("f").toString().data(), &filters));
         conf.deviceLogFilters(std::move(filters));
     }
+    if (req->has("s")) { // Buffer size of the device log
+        const int val = req->get("s").toInt();
+        CHECK_TRUE(val > 0, SYSTEM_ERROR_INVALID_ARGUMENT);
+        conf.deviceLogBufferSize(val);
+    }
     return TestSuite::instance()->config(conf);
 }
 

@@ -36,12 +36,6 @@ namespace {
 
 const uint32_t MAGIC_NUMBER = 0x0ff1c1a1;
 
-#if HAL_PLATFORM_RTL872X
-const size_t DEVICE_LOG_BUFFER_SIZE = 32 * 1024;
-#else
-const size_t DEVICE_LOG_BUFFER_SIZE = 8 * 1024;
-#endif
-
 const size_t MAX_DEVICE_LOG_FILTERS_SIZE = 128; // Including the terminating null
 
 struct CurrentConfig {
@@ -53,6 +47,7 @@ struct CurrentConfig {
     bool deviceLogEnabled;
     LogLevel deviceLogLevel;
     char deviceLogFilters[MAX_DEVICE_LOG_FILTERS_SIZE];
+    size_t deviceLogBufferSize;
 };
 
 retained CurrentConfig g_config;
@@ -80,6 +75,7 @@ int TestSuite::init() {
         g_config.deviceLogEnabled = false;
         g_config.deviceLogLevel = LOG_LEVEL_ALL;
         g_config.deviceLogFilters[0] = '\0';
+        g_config.deviceLogBufferSize = DEFAULT_DEVICE_LOG_BUFFER_SIZE;
     }
     initDeviceLog();
     set_system_mode(g_config.systemMode);
@@ -139,10 +135,12 @@ int TestSuite::config(const TestSuiteConfig& config) {
         result = Result::RESET_PENDING;
     }
     if (g_config.deviceLogEnabled != config.deviceLogEnabled() || g_config.deviceLogLevel != config.deviceLogLevel() ||
-            strcmp(g_config.deviceLogFilters, logFilters) != 0 || (config.deviceLogEnabled() && !deviceLog_)) {
+            strcmp(g_config.deviceLogFilters, logFilters) != 0 || g_config.deviceLogBufferSize != config.deviceLogBufferSize() ||
+            (config.deviceLogEnabled() && !deviceLog_)) {
         g_config.deviceLogEnabled = config.deviceLogEnabled();
         g_config.deviceLogLevel = config.deviceLogLevel();
         strcpy(g_config.deviceLogFilters, logFilters);
+        g_config.deviceLogBufferSize = config.deviceLogBufferSize();
         initDeviceLog();
     }
     if (config.clearBackupMemory()) {
@@ -163,7 +161,7 @@ int TestSuite::initDeviceLog() {
     CHECK(parseLogFilters(g_config.deviceLogFilters, &filters));
     std::unique_ptr<DeviceLog> log(new(std::nothrow) DeviceLog(g_config.deviceLogLevel, std::move(filters)));
     CHECK_TRUE(log, SYSTEM_ERROR_NO_MEMORY);
-    CHECK(log->init(DEVICE_LOG_BUFFER_SIZE));
+    CHECK(log->init(g_config.deviceLogBufferSize));
     deviceLog_ = std::move(log);
     return 0;
 }
