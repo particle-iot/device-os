@@ -94,7 +94,6 @@ test(CLOUD_04_socket_errors_do_not_cause_a_full_handshake) {
 
 test(CLOUD_05_loss_of_cloud_connection_network_disconnects_from_the_cloud_and_resumes_session) {
     const system_tick_t NETWORK_LOSS_DISCONNECT_TIMEOUT = 60 * 1000;
-    const system_tick_t NETWORK_CONNECT_TIMEOUT = 5 * 60 * 1000;
 
     Particle.connect();
     assertTrue(waitFor(Particle.connected, HAL_PLATFORM_MAX_CLOUD_CONNECT_TIME));
@@ -130,7 +129,7 @@ test(CLOUD_05_loss_of_cloud_connection_network_disconnects_from_the_cloud_and_re
     bool disconnected = waitFor(Particle.disconnected, NETWORK_LOSS_DISCONNECT_TIMEOUT);
     if_set_flags(iface, IFF_UP);
     assertTrue(disconnected);
-    assertTrue(System.waitCondition([&network]() { return network.ready(); }, NETWORK_CONNECT_TIMEOUT));
+    assertTrue(System.waitCondition([&network]() { return network.ready(); }, HAL_PLATFORM_CELLULAR_CONN_TIMEOUT));
     assertTrue(waitFor(handshakeState, HAL_PLATFORM_MAX_CLOUD_CONNECT_TIME));
     assertEqual((int)handshakeState.handshakeType, (int)cloud_status_session_resume);
     assertTrue(waitFor(Particle.connected, HAL_PLATFORM_MAX_CLOUD_CONNECT_TIME));
@@ -138,7 +137,6 @@ test(CLOUD_05_loss_of_cloud_connection_network_disconnects_from_the_cloud_and_re
 
 test(CLOUD_06_disconnecting_cloud_connection_network_disconnects_from_the_cloud_first_and_resumes_session) {
     const system_tick_t NETWORK_DISCONNECT_TIMEOUT = 60 * 1000;
-    const system_tick_t NETWORK_CONNECT_TIMEOUT = 5 * 60 * 1000;
 
     Particle.connect();
     assertTrue(waitFor(Particle.connected, HAL_PLATFORM_MAX_CLOUD_CONNECT_TIME));
@@ -188,7 +186,7 @@ test(CLOUD_06_disconnecting_cloud_connection_network_disconnects_from_the_cloud_
     if (disconnectState.networkDisconnecting) {
         assertMore((int)disconnectState.networkDisconnecting, (int)disconnectState.cloudDisconnected);
     }
-    assertTrue(System.waitCondition([&network]() { return network.ready(); }, NETWORK_CONNECT_TIMEOUT));
+    assertTrue(System.waitCondition([&network]() { return network.ready(); }, HAL_PLATFORM_CELLULAR_CONN_TIMEOUT));
     assertTrue(waitFor(handshakeState, HAL_PLATFORM_MAX_CLOUD_CONNECT_TIME));
     assertEqual((int)handshakeState.handshakeType, (int)cloud_status_session_resume);
     assertTrue(waitFor(Particle.connected, HAL_PLATFORM_MAX_CLOUD_CONNECT_TIME));

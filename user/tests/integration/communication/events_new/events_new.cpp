@@ -806,7 +806,6 @@ test(22_events_in_flight_are_completed_after_link_loss) {
     const size_t EVENT_SIZE = 4 * 1024;
     const unsigned EVENT_COUNT = 6;
     const system_tick_t NETWORK_LOSS_DISCONNECT_TIMEOUT = 60 * 1000;
-    const system_tick_t NETWORK_CONNECT_TIMEOUT = 5 * 60 * 1000;
     const system_tick_t COMPLETION_TIMEOUT = 60 * 1000;
 
     assertTrue(waitFor(Particle.connected, HAL_PLATFORM_MAX_CLOUD_CONNECT_TIME));
@@ -842,7 +841,7 @@ test(22_events_in_flight_are_completed_after_link_loss) {
     assertTrue(waitCompleted(events, COMPLETION_TIMEOUT));
     assertTrue(CloudEvent::canPublish(MAX_EVENT_DATA_IN_FLIGHT));
 
-    assertTrue(System.waitCondition([&network]() { return network.ready(); }, NETWORK_CONNECT_TIMEOUT));
+    assertTrue(System.waitCondition([&network]() { return network.ready(); }, HAL_PLATFORM_CELLULAR_CONN_TIMEOUT));
     assertTrue(waitFor(handshakeState, HAL_PLATFORM_MAX_CLOUD_CONNECT_TIME));
     assertEqual((int)handshakeState.handshakeType, (int)cloud_status_session_resume);
     assertTrue(waitFor(Particle.connected, HAL_PLATFORM_MAX_CLOUD_CONNECT_TIME));
