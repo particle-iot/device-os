@@ -3,11 +3,9 @@ suite('Manufacturing: empty external flash');
 platform('gen3', 'gen4');
 systemThread('enabled');
 
-const usb = require('particle-usb');
 const { platforms } = require('@particle/device-constants');
 const { checkCanFlash, flashKnownGoodDeviceOs, flashTestDeviceOs } = require('../../test/flash');
-
-const { setTimeout: delay } = require('node:timers/promises');
+const { openDfuDevice, usbPortPath } = require('../../test/particle_dfu');
 
 let device = null;
 
@@ -16,23 +14,6 @@ let dumps = null;
 let deviceOnline = false;
 
 let currentDeviceOsVersion = null;
-
-async function openWithRetry(deviceId, opts) {
-    let err = null;
-    for (let i = 0; i < 20; i++) {
-        try {
-            const device = await usb.openDeviceById(deviceId, opts);
-            return device;
-        } catch (e) {
-            console.log(e);
-            err = e;
-        }
-        await delay(i * 1000);
-    }
-    if (err) {
-        throw err;
-    }
-}
 
 before(async function() {
     device = this.particle.devices[0];
@@ -84,10 +65,11 @@ test('01_backup_external_flash_and_erase', async function() {
     try {
         // Enter DFU mode via particle-usb
         const usbDevice = await device.getUsbDevice();
-        await usbDevice.enterDfuMode();
+        const portPath = usbPortPath(usbDevice);
+        await usbDevice.enterDfuMode({ noReconnectWait: true });
         await usbDevice.close();
 
-        dfuDevice = await openWithRetry(deviceId, { includeDfu: true });
+        dfuDevice = await openDfuDevice(deviceId, portPath);
 
         if (extFlashInfo) {
             // Discover external flash region from DFU memory descriptor
@@ -208,10 +190,11 @@ test('98_restore_external_flash', async function() {
         try {
             // Enter DFU mode via particle-usb
             const usbDevice = await device.getUsbDevice();
-            await usbDevice.enterDfuMode();
+            const portPath = usbPortPath(usbDevice);
+            await usbDevice.enterDfuMode({ noReconnectWait: true });
             await usbDevice.close();
 
-            dfuDevice = await openWithRetry(deviceId, { includeDfu: true });
+            dfuDevice = await openDfuDevice(deviceId, portPath);
 
             await dfuDevice.writeOverDfu(dumps.extFlash.data, {
                 altSetting: dumps.extFlash.alt,
