@@ -29,6 +29,7 @@
 #include "application.h"
 
 #include <algorithm>
+#include <utility>
 
 namespace particle {
 
@@ -252,9 +253,16 @@ int RequestHandler::initSuite(Request* req) {
         }
 #endif // Wiring_Ethernet
     }
-    if (req->has("l")) { // Collect device log
-        const bool val = req->get("l").toInt();
-        conf.deviceLogEnabled(val);
+    if (req->has("l")) { // Collect device log with a given logging level
+        const int val = req->get("l").toInt();
+        CHECK_TRUE(val >= LOG_LEVEL_ALL && val <= LOG_LEVEL_NONE, SYSTEM_ERROR_INVALID_ARGUMENT);
+        conf.deviceLogEnabled(true);
+        conf.deviceLogLevel((LogLevel)val);
+    }
+    if (req->has("f")) { // Category filters of the device log
+        LogCategoryFilters filters;
+        CHECK(parseLogFilters(req->get("f").toString().data(), &filters));
+        conf.deviceLogFilters(std::move(filters));
     }
     return TestSuite::instance()->config(conf);
 }

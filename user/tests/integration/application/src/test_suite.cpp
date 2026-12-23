@@ -26,6 +26,8 @@
 
 #include "application.h"
 
+#include <cstring>
+
 void system_initialize_user_backup_ram(); // Defined in user.cpp
 
 namespace particle {
@@ -40,6 +42,8 @@ const size_t DEVICE_LOG_BUFFER_SIZE = 32 * 1024;
 const size_t DEVICE_LOG_BUFFER_SIZE = 8 * 1024;
 #endif
 
+const size_t MAX_DEVICE_LOG_FILTERS_SIZE = 128; // Including the terminating null
+
 struct CurrentConfig {
     size_t size;
     uint32_t magicNumber;
@@ -47,6 +51,8 @@ struct CurrentConfig {
     bool systemThreadEnabled;
     network_interface_t network;
     bool deviceLogEnabled;
+    LogLevel deviceLogLevel;
+    char deviceLogFilters[MAX_DEVICE_LOG_FILTERS_SIZE];
 };
 
 retained CurrentConfig g_config;
@@ -72,8 +78,10 @@ int TestSuite::init() {
         g_config.systemThreadEnabled = TestSuiteConfig::DEFAULT_SYSTEM_THREAD_ENABLED;
         g_config.network = NETWORK_INTERFACE_ALL;
         g_config.deviceLogEnabled = false;
+        g_config.deviceLogLevel = LOG_LEVEL_ALL;
+        g_config.deviceLogFilters[0] = '\0';
     }
-    enableDeviceLog(g_config.deviceLogEnabled);
+    initDeviceLog();
     set_system_mode(g_config.systemMode);
     system_thread_set_state(g_config.systemThreadEnabled ? spark::feature::ENABLED : spark::feature::DISABLED, nullptr);
     // Configure test runner
@@ -121,6 +129,8 @@ network_interface_t TestSuite::network() const {
 
 int TestSuite::config(const TestSuiteConfig& config) {
     CHECK_TRUE(inited_, SYSTEM_ERROR_INVALID_STATE);
+    char logFilters[MAX_DEVICE_LOG_FILTERS_SIZE] = {};
+    CHECK(formatLogFilters(config.deviceLogFilters(), logFilters, sizeof(logFilters)));
     int result = 0;
     if (g_config.systemMode != config.systemMode() || g_config.systemThreadEnabled != config.systemThreadEnabled() || g_config.network != config.forceNetwork()) {
         g_config.systemMode = config.systemMode();
@@ -128,8 +138,13 @@ int TestSuite::config(const TestSuiteConfig& config) {
         g_config.network = config.forceNetwork();
         result = Result::RESET_PENDING;
     }
-    g_config.deviceLogEnabled = config.deviceLogEnabled();
-    enableDeviceLog(g_config.deviceLogEnabled);
+    if (g_config.deviceLogEnabled != config.deviceLogEnabled() || g_config.deviceLogLevel != config.deviceLogLevel() ||
+            strcmp(g_config.deviceLogFilters, logFilters) != 0 || (config.deviceLogEnabled() && !deviceLog_)) {
+        g_config.deviceLogEnabled = config.deviceLogEnabled();
+        g_config.deviceLogLevel = config.deviceLogLevel();
+        strcpy(g_config.deviceLogFilters, logFilters);
+        initDeviceLog();
+    }
     if (config.clearBackupMemory()) {
         const auto config = g_config;
         system_initialize_user_backup_ram();
@@ -139,15 +154,18 @@ int TestSuite::config(const TestSuiteConfig& config) {
     return result;
 }
 
-void TestSuite::enableDeviceLog(bool enabled) {
-    if (!enabled) {
-        deviceLog_.reset();
-    } else if (!deviceLog_) {
-        std::unique_ptr<DeviceLog> log(new(std::nothrow) DeviceLog());
-        if (log && log->init(DEVICE_LOG_BUFFER_SIZE) == 0) {
-            deviceLog_ = std::move(log);
-        }
+int TestSuite::initDeviceLog() {
+    deviceLog_.reset();
+    if (!g_config.deviceLogEnabled) {
+        return 0;
     }
+    LogCategoryFilters filters;
+    CHECK(parseLogFilters(g_config.deviceLogFilters, &filters));
+    std::unique_ptr<DeviceLog> log(new(std::nothrow) DeviceLog(g_config.deviceLogLevel, std::move(filters)));
+    CHECK_TRUE(log, SYSTEM_ERROR_NO_MEMORY);
+    CHECK(log->init(DEVICE_LOG_BUFFER_SIZE));
+    deviceLog_ = std::move(log);
+    return 0;
 }
 
 TestSuite* TestSuite::instance() {

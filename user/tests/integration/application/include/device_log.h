@@ -26,10 +26,15 @@
 
 namespace particle {
 
+// Category filters are stored and transferred in the format "category1=level1,category2=level2",
+// where the levels are the numeric values of LogLevel
+int parseLogFilters(const char* str, spark::LogCategoryFilters* filters);
+int formatLogFilters(const spark::LogCategoryFilters& filters, char* buf, size_t size);
+
 // Keeps the most recent logging output in RAM until it's read by the test runner
 class DeviceLog: private Print {
 public:
-    DeviceLog();
+    DeviceLog(LogLevel level, spark::LogCategoryFilters filters);
     ~DeviceLog();
 
     int init(size_t size);

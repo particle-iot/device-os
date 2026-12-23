@@ -20,8 +20,12 @@
 #include "check.h"
 
 #include <algorithm>
+#include <cstdio>
+#include <cstdlib>
+#include <cstring>
 #include <mutex>
 #include <new>
+#include <utility>
 
 namespace particle {
 
@@ -31,9 +35,35 @@ const size_t MAX_LOST_MSG_SIZE = 32;
 
 } // namespace
 
-DeviceLog::DeviceLog() :
+int parseLogFilters(const char* str, spark::LogCategoryFilters* filters) {
+    while (*str) {
+        const char* const sep = strchr(str, '=');
+        CHECK_TRUE(sep && sep != str, SYSTEM_ERROR_INVALID_ARGUMENT);
+        char* end = nullptr;
+        const auto level = strtol(sep + 1, &end, 10);
+        CHECK_TRUE(end != sep + 1 && (*end == ',' || !*end), SYSTEM_ERROR_INVALID_ARGUMENT);
+        CHECK_TRUE(level >= LOG_LEVEL_ALL && level <= LOG_LEVEL_NONE, SYSTEM_ERROR_INVALID_ARGUMENT);
+        CHECK_TRUE(filters->append(spark::LogCategoryFilter(str, sep - str, (LogLevel)level)), SYSTEM_ERROR_NO_MEMORY);
+        str = *end ? end + 1 : end;
+    }
+    return 0;
+}
+
+int formatLogFilters(const spark::LogCategoryFilters& filters, char* buf, size_t size) {
+    CHECK_TRUE(size > 0, SYSTEM_ERROR_TOO_LARGE);
+    buf[0] = '\0';
+    size_t offs = 0;
+    for (const auto& filter: filters) {
+        const int n = snprintf(buf + offs, size - offs, "%s%s=%d", offs ? "," : "", filter.category(), (int)filter.level());
+        CHECK_TRUE(n > 0 && (size_t)n < size - offs, SYSTEM_ERROR_TOO_LARGE);
+        offs += n;
+    }
+    return 0;
+}
+
+DeviceLog::DeviceLog(LogLevel level, spark::LogCategoryFilters filters) :
         lost_(0),
-        handler_(*this, LOG_LEVEL_ALL) {
+        handler_(*this, level, std::move(filters)) {
 }
 
 DeviceLog::~DeviceLog() {

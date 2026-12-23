@@ -18,8 +18,10 @@
 #pragma once
 
 #include <memory>
+#include <utility>
 
 #include "spark_wiring_network.h"
+#include "spark_wiring_logging.h"
 #include "request_handler.h"
 #include "device_log.h"
 
@@ -59,12 +61,20 @@ public:
     TestSuiteConfig& deviceLogEnabled(bool enabled);
     bool deviceLogEnabled() const;
 
+    TestSuiteConfig& deviceLogLevel(LogLevel level);
+    LogLevel deviceLogLevel() const;
+
+    TestSuiteConfig& deviceLogFilters(spark::LogCategoryFilters filters);
+    const spark::LogCategoryFilters& deviceLogFilters() const;
+
 private:
     System_Mode_TypeDef systemMode_;
     bool systemThreadEnabled_;
     bool clearBackupMemory_;
     network_interface_t network_;
     bool deviceLogEnabled_;
+    LogLevel deviceLogLevel_;
+    spark::LogCategoryFilters deviceLogFilters_;
 };
 
 class TestSuite {
@@ -94,7 +104,7 @@ private:
     std::unique_ptr<DeviceLog> deviceLog_;
     bool inited_;
 
-    void enableDeviceLog(bool enabled);
+    int initDeviceLog();
 };
 
 inline TestSuiteConfig::TestSuiteConfig() :
@@ -102,7 +112,8 @@ inline TestSuiteConfig::TestSuiteConfig() :
         systemThreadEnabled_(DEFAULT_SYSTEM_THREAD_ENABLED),
         clearBackupMemory_(false),
         network_(NETWORK_INTERFACE_ALL),
-        deviceLogEnabled_(false) {
+        deviceLogEnabled_(false),
+        deviceLogLevel_(LOG_LEVEL_ALL) {
 }
 
 inline TestSuiteConfig& TestSuiteConfig::systemMode(System_Mode_TypeDef mode) {
@@ -148,6 +159,24 @@ inline TestSuiteConfig& TestSuiteConfig::deviceLogEnabled(bool enabled) {
 
 inline bool TestSuiteConfig::deviceLogEnabled() const {
     return deviceLogEnabled_;
+}
+
+inline TestSuiteConfig& TestSuiteConfig::deviceLogLevel(LogLevel level) {
+    deviceLogLevel_ = level;
+    return *this;
+}
+
+inline LogLevel TestSuiteConfig::deviceLogLevel() const {
+    return deviceLogLevel_;
+}
+
+inline TestSuiteConfig& TestSuiteConfig::deviceLogFilters(spark::LogCategoryFilters filters) {
+    deviceLogFilters_ = std::move(filters);
+    return *this;
+}
+
+inline const spark::LogCategoryFilters& TestSuiteConfig::deviceLogFilters() const {
+    return deviceLogFilters_;
 }
 
 inline RequestHandler* TestSuite::requestHandler() {

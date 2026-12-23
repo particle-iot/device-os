@@ -51,8 +51,8 @@ test(SYSTEM_02_version)
 
 // todo - use platform feature flags
 #if HAL_PLATFORM_BACKUP_RAM
-	// subtract 64 bytes for test runner purposes
-    #define USER_BACKUP_RAM ((1024*3)-64)
+	// subtract 192 bytes for test runner purposes
+    #define USER_BACKUP_RAM ((1024*3)-192)
 #endif // HAL_PLATFORM_BACKUP_RAM
 
 #if defined(USER_BACKUP_RAM)
