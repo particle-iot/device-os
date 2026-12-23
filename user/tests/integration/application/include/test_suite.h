@@ -17,8 +17,11 @@
 
 #pragma once
 
+#include <memory>
+
 #include "spark_wiring_network.h"
 #include "request_handler.h"
+#include "device_log.h"
 
 #include "system_mode.h"
 
@@ -53,11 +56,15 @@ public:
     TestSuiteConfig& forceNetwork(network_interface_t network);
     network_interface_t forceNetwork() const;
 
+    TestSuiteConfig& deviceLogEnabled(bool enabled);
+    bool deviceLogEnabled() const;
+
 private:
     System_Mode_TypeDef systemMode_;
     bool systemThreadEnabled_;
     bool clearBackupMemory_;
     network_interface_t network_;
+    bool deviceLogEnabled_;
 };
 
 class TestSuite {
@@ -77,18 +84,25 @@ public:
 
     network_interface_t network() const;
 
+    // Returns null if collecting of the device log is not enabled
+    DeviceLog* deviceLog() const;
+
 private:
     TestSuite();
 
     RequestHandler reqHandler_;
+    std::unique_ptr<DeviceLog> deviceLog_;
     bool inited_;
+
+    void enableDeviceLog(bool enabled);
 };
 
 inline TestSuiteConfig::TestSuiteConfig() :
         systemMode_(DEFAULT_SYSTEM_MODE),
         systemThreadEnabled_(DEFAULT_SYSTEM_THREAD_ENABLED),
         clearBackupMemory_(false),
-        network_(NETWORK_INTERFACE_ALL) {
+        network_(NETWORK_INTERFACE_ALL),
+        deviceLogEnabled_(false) {
 }
 
 inline TestSuiteConfig& TestSuiteConfig::systemMode(System_Mode_TypeDef mode) {
@@ -127,8 +141,21 @@ inline network_interface_t TestSuiteConfig::forceNetwork() const {
     return network_;
 }
 
+inline TestSuiteConfig& TestSuiteConfig::deviceLogEnabled(bool enabled) {
+    deviceLogEnabled_ = enabled;
+    return *this;
+}
+
+inline bool TestSuiteConfig::deviceLogEnabled() const {
+    return deviceLogEnabled_;
+}
+
 inline RequestHandler* TestSuite::requestHandler() {
     return &reqHandler_;
+}
+
+inline DeviceLog* TestSuite::deviceLog() const {
+    return deviceLog_.get();
 }
 
 } // namespace particle

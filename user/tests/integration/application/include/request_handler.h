@@ -55,6 +55,7 @@ private:
     int startTest(Request* req);
     int getStatus(Request* req);
     int getLog(Request* req);
+    int readDeviceLog(Request* req);
     int reset(Request* req);
     int readMailbox(Request* req);
     int ackMailbox(Request* req);

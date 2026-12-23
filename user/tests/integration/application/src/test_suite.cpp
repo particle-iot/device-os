@@ -34,12 +34,19 @@ namespace {
 
 const uint32_t MAGIC_NUMBER = 0x0ff1c1a1;
 
+#if HAL_PLATFORM_RTL872X
+const size_t DEVICE_LOG_BUFFER_SIZE = 32 * 1024;
+#else
+const size_t DEVICE_LOG_BUFFER_SIZE = 8 * 1024;
+#endif
+
 struct CurrentConfig {
     size_t size;
     uint32_t magicNumber;
     System_Mode_TypeDef systemMode;
     bool systemThreadEnabled;
     network_interface_t network;
+    bool deviceLogEnabled;
 };
 
 retained CurrentConfig g_config;
@@ -64,7 +71,9 @@ int TestSuite::init() {
         g_config.systemMode = TestSuiteConfig::DEFAULT_SYSTEM_MODE;
         g_config.systemThreadEnabled = TestSuiteConfig::DEFAULT_SYSTEM_THREAD_ENABLED;
         g_config.network = NETWORK_INTERFACE_ALL;
+        g_config.deviceLogEnabled = false;
     }
+    enableDeviceLog(g_config.deviceLogEnabled);
     set_system_mode(g_config.systemMode);
     system_thread_set_state(g_config.systemThreadEnabled ? spark::feature::ENABLED : spark::feature::DISABLED, nullptr);
     // Configure test runner
@@ -119,6 +128,8 @@ int TestSuite::config(const TestSuiteConfig& config) {
         g_config.network = config.forceNetwork();
         result = Result::RESET_PENDING;
     }
+    g_config.deviceLogEnabled = config.deviceLogEnabled();
+    enableDeviceLog(g_config.deviceLogEnabled);
     if (config.clearBackupMemory()) {
         const auto config = g_config;
         system_initialize_user_backup_ram();
@@ -126,6 +137,17 @@ int TestSuite::config(const TestSuiteConfig& config) {
         result = Result::RESET_PENDING;
     }
     return result;
+}
+
+void TestSuite::enableDeviceLog(bool enabled) {
+    if (!enabled) {
+        deviceLog_.reset();
+    } else if (!deviceLog_) {
+        std::unique_ptr<DeviceLog> log(new(std::nothrow) DeviceLog());
+        if (log && log->init(DEVICE_LOG_BUFFER_SIZE) == 0) {
+            deviceLog_ = std::move(log);
+        }
+    }
 }
 
 TestSuite* TestSuite::instance() {

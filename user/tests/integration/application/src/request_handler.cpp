@@ -28,11 +28,15 @@
 
 #include "application.h"
 
+#include <algorithm>
+
 namespace particle {
 
 namespace {
 
 using namespace spark; // For JSON classes
+
+const size_t MAX_DEVICE_LOG_REPLY_SIZE = 4096;
 
 JSONValue getValue(const JSONValue& obj, const char* name) {
     JSONObjectIterator it(obj);
@@ -187,6 +191,8 @@ int RequestHandler::request(Request* req) {
         return getStatus(req);
     } else if (cmd == "L") { // Get log
         return getLog(req);
+    } else if (cmd == "d") { // Read device log
+        return readDeviceLog(req);
     } else if (cmd == "M") { // Read device->host mailbox
         return readMailbox(req);
     } else if (cmd == "A") { // Ack mailbox message by id
@@ -246,6 +252,10 @@ int RequestHandler::initSuite(Request* req) {
         }
 #endif // Wiring_Ethernet
     }
+    if (req->has("l")) { // Collect device log
+        const bool val = req->get("l").toInt();
+        conf.deviceLogEnabled(val);
+    }
     return TestSuite::instance()->config(conf);
 }
 
@@ -294,6 +304,18 @@ int RequestHandler::getLog(Request* req) {
         const auto runner = TestRunner::instance();
         w.value(runner->logBuffer(), runner->logSize());
     }));
+    return 0;
+}
+
+int RequestHandler::readDeviceLog(Request* req) {
+    const auto log = TestSuite::instance()->deviceLog();
+    CHECK_TRUE(log, SYSTEM_ERROR_INVALID_STATE);
+    const size_t size = std::min(log->size(), MAX_DEVICE_LOG_REPLY_SIZE);
+    if (size > 0) {
+        const auto r = req->ctrlRequest();
+        CHECK(system_ctrl_alloc_reply_data(r, size, nullptr));
+        r->reply_size = log->read(r->reply_data, size);
+    }
     return 0;
 }
 
