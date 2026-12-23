@@ -2,8 +2,9 @@
  * Device key rotation test.
  *
  * The device reconnects to the cloud until it receives a key change request, and then resets to
- * validate the new key. The test checks that the device can connect using the new key and that the
- * new key differs from the original one.
+ * validate the new key. If the new key isn't accepted, the device waits for another key change
+ * request. The test checks that the device can connect using the new key and that the new key differs
+ * from the original one.
  *
  * There's no public cloud API for starting the key rotation for a device, so this test needs to be
  * run manually and is skipped by default.
@@ -56,8 +57,14 @@ Waiting up to ${rotationTimeout / 60000} minutes
 test('02_wait_for_key_rotation', async function() {
 });
 
-test('03_get_new_keys', async function() {
+test('03_wait_for_key_rotation_retry', async function() {
+});
+
+test('04_get_new_keys', async function() {
 	const [privKey, pubKey] = getKeys(device);
 	expect(privKey).to.not.deep.equal(origPrivKey);
 	validateKeys(privKey, pubKey);
+});
+
+test('99_cleanup', async function() {
 });

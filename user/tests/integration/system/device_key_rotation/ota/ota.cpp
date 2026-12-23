@@ -160,6 +160,7 @@ test(03_wait_for_key_rotation) {
 }
 
 test(04_get_new_keys) {
+    System.disableReset();
     // Validate that the device can connect using the new key
     assertTrue(connect());
     assertTrue(pushKeys());
@@ -167,4 +168,12 @@ test(04_get_new_keys) {
 
 test(99_cleanup) {
     unlink(ORIGINAL_KEY_FILE);
+    if (System.resetPending()) {
+        expectSafeMode();
+        System.enableReset();
+        delay(10000);
+        fail();
+        return;
+    }
+    System.enableReset();
 }
