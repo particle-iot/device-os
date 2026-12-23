@@ -6,16 +6,31 @@ function sleep(ms) {
     return new Promise((resolve) => setTimeout(resolve, ms));
 }
 
-async function openDfuDevice(deviceId, timeout = 60000) {
+function usbPortPath(dev) {
+    const { busNumber, portNumbers } = dev.usbDevice.internalObject;
+    return `${busNumber}-${portNumbers.join('.')}`;
+}
+
+async function openDfuDevice(deviceId, portPath, timeout = 60000) {
     const deadline = Date.now() + timeout;
     let lastError = null;
     for (;;) {
         try {
-            const dev = await usb.openDeviceById(deviceId, { includeDfu: true });
-            if (dev.isInDfuMode) {
+            const devs = await usb.getDevices({ includeDfu: true });
+            const dev = devs.find((d) => usbPortPath(d) === portPath);
+            if (!dev) {
+                throw new Error(`no device at USB port ${portPath}`);
+            }
+            if (!dev.isInDfuMode) {
+                throw new Error('device is in normal mode');
+            }
+            await dev.open();
+            if (dev.id === deviceId.toLowerCase()) {
                 return dev;
             }
+            const id = dev.id;
             await dev.close();
+            throw new Error(`found ${id} at USB port ${portPath}`);
         } catch (err) {
             lastError = err;
         }
@@ -27,5 +42,6 @@ async function openDfuDevice(deviceId, timeout = 60000) {
 }
 
 module.exports = {
-    openDfuDevice
+    openDfuDevice,
+    usbPortPath
 };

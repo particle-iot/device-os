@@ -4,7 +4,7 @@
 const { UsbCdcPort } = require('../../test/usb_cdc');
 const { platformForName } = require('../../test/platform_util');
 const { UsbfsDevice } = require('../../test/usbfs');
-const { openDfuDevice } = require('../../test/particle_dfu');
+const { openDfuDevice, usbPortPath } = require('../../test/particle_dfu');
 
 suite('USB');
 platform('gen3', 'gen4');
@@ -162,10 +162,10 @@ async function getRawStringDescriptor(raw, index) {
     return readUtf16Z(data, 2, Math.min(data.readUInt8(0), data.length) - 2);
 }
 
-async function leaveDfuMode() {
+async function leaveDfuMode(portPath) {
     let dfuDev = null;
     try {
-        dfuDev = await openDfuDevice(device.id, 30000);
+        dfuDev = await openDfuDevice(device.id, portPath, 30000);
         device.setWillDetach(true);
         await dfuDev.reset();
     } catch (err) {
@@ -581,12 +581,14 @@ test('USB_20_DfuRequests', async function() {
         this.skip();
     }
     const usbDev = await device.getUsbDevice();
-    await usbDev.enterDfuMode();
-    await usbDev.close();
+    const portPath = usbPortPath(usbDev);
 
     let raw = null;
     try {
-        const dfuDev = await openDfuDevice(device.id);
+        await usbDev.enterDfuMode({ noReconnectWait: true });
+        await usbDev.close();
+
+        const dfuDev = await openDfuDevice(device.id, portPath);
         const dfuUsbDev = rawUsbDevice(dfuDev);
         const desc = dfuUsbDev.deviceDescriptor;
         const { alts, transferSize } = parseDfuInterface(dfuUsbDev.configDescriptor);
@@ -651,7 +653,7 @@ test('USB_20_DfuRequests', async function() {
         if (raw) {
             raw.close();
         }
-        await leaveDfuMode();
+        await leaveDfuMode(portPath);
     }
 });
 
