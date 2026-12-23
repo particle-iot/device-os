@@ -55,7 +55,7 @@ PB(InterfaceType) ifaceTypeFromName(const char* name) {
         return PB(InterfaceType_ETHERNET);
     } else if (startsWith(name, "wl")) {
         return PB(InterfaceType_WIFI);
-    } else if (startsWith(name, "pp")) {
+    } else if (startsWith(name, "pp") || startsWith(name, "ps")) {
         return PB(InterfaceType_PPP);
     } else {
         return PB(InterfaceType_INVALID_INTERFACE_TYPE);
@@ -83,14 +83,10 @@ int getInterfaceList(ctrl_request* req) {
             if (if_get_name(i->iface, name) != 0) {
                 return false;
             }
-            const auto type = ifaceTypeFromName(name);
-            if (type == PB(InterfaceType_INVALID_INTERFACE_TYPE)) {
-                return false;
-            }
             PB(InterfaceEntry) pbIface = {};
             EncodedString eName(&pbIface.name, name, strlen(name));
             pbIface.index = index;
-            pbIface.type = type;
+            pbIface.type = ifaceTypeFromName(name);
             if (!pb_encode_tag_for_field(strm, field)) {
                 return false;
             }
@@ -120,9 +116,6 @@ int getInterface(ctrl_request* req) {
     EncodedString eName(&pbIface.name, name, strlen(name));
     // Type
     pbIface.type = ifaceTypeFromName(name);
-    if (pbIface.type == PB(InterfaceType_INVALID_INTERFACE_TYPE)) {
-        return SYSTEM_ERROR_UNKNOWN;
-    }
     // Flags
     unsigned val = 0;
     CHECK(if_get_flags(iface, &val));
