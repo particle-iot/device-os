@@ -904,9 +904,11 @@ test(24_events_are_completed_while_the_application_thread_is_busy) {
         assertTrue(events.append(ev));
     }
 
-    // The application queue is not processed while the events are being completed
     Particle.disconnect();
-    HAL_Delay_Milliseconds(APPLICATION_THREAD_BUSY_TIME);
+    if (system_thread_get_state(nullptr) == spark::feature::ENABLED) {
+        // The application queue is not processed while the events are being completed
+        HAL_Delay_Milliseconds(APPLICATION_THREAD_BUSY_TIME);
+    }
 
     assertTrue(waitFor(Particle.disconnected, DISCONNECT_TIMEOUT));
     assertTrue(System.waitCondition([&completed]() { return completed == EVENT_COUNT; }, COMPLETION_TIMEOUT));
