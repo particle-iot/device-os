@@ -574,6 +574,7 @@ test(11_publish_at_max_rate) {
     const unsigned maxBlocksPerEvent = 5;
     const unsigned heapUsageUpdateInterval = 100;
     const unsigned testTimeout = 90000;
+    const unsigned processCallsPerIteration = 10; // One datagram is received per call with threading disabled
 
     static_assert(totalBlocksToSend > maxBlocksInFlight);
     static_assert(maxBlocksPerEvent * blockSize <= CloudEvent::MAX_SIZE);
@@ -668,7 +669,9 @@ test(11_publish_at_max_rate) {
         }
 
         delay(10);
-        Particle.process(); // Make sure app events get pumped every loop iteration
+        for (unsigned i = 0; i < processCallsPerIteration; ++i) {
+            Particle.process(); // Make sure app events get pumped every loop iteration
+        }
 
         if (testFailed) {
             break;
