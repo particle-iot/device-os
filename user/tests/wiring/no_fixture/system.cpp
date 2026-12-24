@@ -489,6 +489,12 @@ test(SYSTEM_10_system_ticks_delay) {
 }
 
 #ifdef PARTICLE_TEST_RUNNER
+test(SYSTEM_10a_wait_condition_is_not_checked_again_once_met) {
+    unsigned count = 0;
+    assertTrue(System.waitCondition([&count]() { return ++count == 3; }, 10000));
+    assertEqual(count, 3);
+}
+
 test(SYSTEM_11_system_reset) {
     assertEqual(0, pushMailbox(MailboxEntry().type(MailboxEntry::Type::RESET_PENDING), 20000));
     System.reset();
