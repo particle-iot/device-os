@@ -260,7 +260,9 @@ test(04_ad_hoc_ota_asset_repeat_start) {
     updateResult = SYSTEM_ERROR_OTA;
     System.assetsHandled();
 
-    testAsset = System.assetsAvailable()[0];
+    auto assets = System.assetsAvailable();
+    assertMore(assets.size(), 0);
+    testAsset = assets[0];
     char tmp;
     assertEqual(1, (int)testAsset.read(&tmp, sizeof(tmp)));
 
@@ -391,7 +393,9 @@ test(13_assets_read_skip_reset) {
 }
 
 test(14_assets_available_after_eof_reports_zero) {
-    auto asset = System.assetsAvailable()[0];
+    auto assets = System.assetsAvailable();
+    assertMore(assets.size(), 0);
+    auto asset = assets[0];
     char buf[256];
     while (asset.available()) {
         assertLessOrEqual(asset.read(buf, sizeof(buf)), (int)sizeof(buf));
