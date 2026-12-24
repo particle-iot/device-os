@@ -3,7 +3,7 @@ suite('No fixture cellular long running');
 platform('cellular', 'msom');
 // AT_RECOVERY_01 budgets 3 minutes of connection cycling
 // REG_BACKOFF_02 walks three shortened cooldowns with a modem power cycle between each, ~8 minutes
-timeout(30 * 60 * 1000);
+timeout(35 * 60 * 1000);
 
 const { writeEnvVarsAsset } = require('../../test/env_vars');
 

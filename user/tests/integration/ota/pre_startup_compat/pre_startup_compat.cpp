@@ -37,7 +37,7 @@ void prepareOta(bool connect = true, bool compressedOta = true) {
 
     if (connect) {
         Particle.connect();
-        waitFor(Particle.connected, 5 * 60 * 1000);
+        waitFor(Particle.connected, HAL_PLATFORM_MAX_CLOUD_CONNECT_TIME);
     }
 }
 

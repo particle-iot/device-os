@@ -134,7 +134,7 @@ const system_tick_t COOLDOWN_SLACK = 12 * 1000;
 // Failed window, modem power cycle, next failed window, measured at ~60 s
 // The 20 s window is only noticed at the next 15 s registration check
 const system_tick_t CYCLE_TIMEOUT = 3 * 60 * 1000;
-const system_tick_t CONNECT_TIMEOUT = 5 * 60 * 1000;
+const system_tick_t CONNECT_TIMEOUT = HAL_PLATFORM_CELLULAR_CONN_TIMEOUT;
 
 // Re-derived rather than held in a static, which would not survive the reset the band lock needs
 bool shouldSkip() {

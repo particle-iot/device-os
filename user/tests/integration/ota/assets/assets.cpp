@@ -209,7 +209,7 @@ test(01_ad_hoc_ota_start) {
     assertEqual(0, System.assetsAvailable().size());
     System.disableReset();
     Particle.connect();
-    assertTrue(waitFor(Particle.connected, 10 * 60 * 1000));
+    assertTrue(waitFor(Particle.connected, HAL_PLATFORM_MAX_CLOUD_CONNECT_TIME));
 
     System.on(firmware_update, [](system_event_t ev, int data, void* context) {
         updateResult = data;
@@ -246,7 +246,7 @@ test(02_ad_hoc_ota_wait_2) {
 
 test(03_ad_hoc_ota_complete) {
     Particle.connect();
-    assertTrue(waitFor(Particle.connected, 10 * 60 * 1000));
+    assertTrue(waitFor(Particle.connected, HAL_PLATFORM_MAX_CLOUD_CONNECT_TIME));
     assertEqual(0, validateAndReportAssets());
     assertTrue(hookExecuted);
     assertTrue(hookAssets == System.assetsAvailable());
@@ -267,7 +267,7 @@ test(04_ad_hoc_ota_asset_repeat_start) {
     assertEqual(1, (int)testAsset.read(&tmp, sizeof(tmp)));
 
     Particle.connect();
-    assertTrue(waitFor(Particle.connected, 5 * 60 * 1000));
+    assertTrue(waitFor(Particle.connected, HAL_PLATFORM_MAX_CLOUD_CONNECT_TIME));
 }
 
 test(05_ad_hoc_ota_asset_repeat_wait_1) {
@@ -310,7 +310,7 @@ test(05_ad_hoc_ota_asset_repeat_wait_2) {
 
 test(06_ad_hoc_ota_asset_repeat_complete) {
     Particle.connect();
-    assertTrue(waitFor(Particle.connected, 10 * 60 * 1000));
+    assertTrue(waitFor(Particle.connected, HAL_PLATFORM_MAX_CLOUD_CONNECT_TIME));
     assertEqual(0, validateAndReportAssets());
     assertTrue(hookExecuted);
     assertTrue(hookAssets == System.assetsAvailable());
@@ -334,7 +334,7 @@ test(08_product_ota_start) {
     // IMPORTANT: report version as 0xffff, so that we can get flashed
     spark_protocol_set_product_firmware_version(spark_protocol_instance(), 0xffff);
     Particle.connect();
-    assertTrue(waitFor(Particle.connected, 10 * 60 * 1000));
+    assertTrue(waitFor(Particle.connected, HAL_PLATFORM_MAX_CLOUD_CONNECT_TIME));
 
     System.on(firmware_update, [](system_event_t ev, int data, void* context) {
         updateResult = data;
@@ -370,7 +370,7 @@ test(09_product_ota_wait_2) {
 
 test(10_product_ota_complete) {
     Particle.connect();
-    assertTrue(waitFor(Particle.connected, 10 * 60 * 1000));
+    assertTrue(waitFor(Particle.connected, HAL_PLATFORM_MAX_CLOUD_CONNECT_TIME));
     assertEqual(0, validateAndReportAssets());
     assertTrue(hookExecuted);
     assertTrue(hookAssets == System.assetsAvailable());
@@ -432,7 +432,7 @@ test(16_assets_add_extra_asset_start) {
     updateResult = SYSTEM_ERROR_OTA;
     System.assetsHandled();
     Particle.connect();
-    assertTrue(waitFor(Particle.connected, 5 * 60 * 1000));
+    assertTrue(waitFor(Particle.connected, HAL_PLATFORM_MAX_CLOUD_CONNECT_TIME));
 }
 
 test(17_assets_add_extra_asset_wait_1) {
@@ -461,7 +461,7 @@ test(17_assets_add_extra_asset_wait_2) {
 
 test(18_assets_add_extra_asset_complete) {
     Particle.connect();
-    assertTrue(waitFor(Particle.connected, 10 * 60 * 1000));
+    assertTrue(waitFor(Particle.connected, HAL_PLATFORM_MAX_CLOUD_CONNECT_TIME));
     assertEqual(0, validateAndReportAssets());
     assertTrue(hookExecuted);
     assertTrue(hookAssets == System.assetsAvailable());

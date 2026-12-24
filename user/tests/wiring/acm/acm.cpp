@@ -34,7 +34,7 @@ void preferConnectTest(NetworkClass& network, bool& ok) {
 
     network.prefer();
     Network.connect();
-    assertTrue(System.waitCondition([&network](){ return network.ready(); }, WIFI_CONNECT_TIMEOUT_MS));
+    assertTrue(System.waitCondition([&network](){ return network.ready(); }, HAL_PLATFORM_CELLULAR_CONN_TIMEOUT));
     Particle.connect();
     assertTrue(waitFor(Particle.connected, HAL_PLATFORM_MAX_CLOUD_CONNECT_TIME));
     assertEqual(network, Particle.connectionInterface());
@@ -84,7 +84,7 @@ void preferSwitchTest(NetworkClass& network, bool connect, bool& ok) {
 #endif // HAL_PLATFORM_WIFI && !HAL_PLATFORM_WIFI_SCAN_ONLY
 #if HAL_PLATFORM_CELLULAR
     if (network != Cellular || connect) {
-        assertTrue(waitFor(Cellular.ready, WIFI_CONNECT_TIMEOUT_MS));
+        assertTrue(waitFor(Cellular.ready, HAL_PLATFORM_CELLULAR_CONN_TIMEOUT));
     }
 #endif // HAL_PLATFORM_CELLULAR
 #if HAL_PLATFORM_ETHERNET
@@ -145,7 +145,7 @@ void preferSwitchTest(NetworkClass& network, bool connect, bool& ok) {
         network.connect();
     }
     assertTrue(network.isPreferred());
-    assertTrue(System.waitCondition([&network](){ return network.ready(); }, WIFI_CONNECT_TIMEOUT_MS));
+    assertTrue(System.waitCondition([&network](){ return network.ready(); }, HAL_PLATFORM_CELLULAR_CONN_TIMEOUT));
     for (int i = 0; i < 2; i++) {
         assertTrue(waitFor(Particle.connected, HAL_PLATFORM_MAX_CLOUD_CONNECT_TIME));
         if (network == Particle.connectionInterface()) {

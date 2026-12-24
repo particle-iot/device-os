@@ -76,7 +76,7 @@ test(CLOUD_05_loss_of_cellular_network_connectivity_does_not_cause_full_handshak
         assertEqual((int)RESP_OK, Cellular.command(UBLOX_CFUN_TIMEOUT, "AT+UPSDA=0,3\r\n"));
     }
 #endif // HAL_PLATFORM_NCP_AT
-    assertTrue(waitFor(handshakeState, 120000));
+    assertTrue(waitFor(handshakeState, HAL_PLATFORM_MAX_CLOUD_CONNECT_TIME));
     assertEqual((int)handshakeState.handshakeType, (int)cloud_status_session_resume);
     assertTrue(waitFor(Particle.connected, HAL_PLATFORM_MAX_CLOUD_CONNECT_TIME));
 }

@@ -154,7 +154,6 @@ test('03_restore_cloud_after_env_clear', async function () {
 });
 
 test('04_ota_self_flash_start', async function () {
-    this.timeout(10 * 60 * 1000);
     const appData = await readFile(device.testAppBinFile);
     // Reset device-service OTA flash attempt count by OTA flashing the current app test binary.
     // This should ensure that subsequent OTA downloads (like repeated empty env var asset OTAs) 

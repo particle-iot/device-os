@@ -149,7 +149,7 @@ static retained uint32_t phase = 0;
 static retained time32_t enterTime = 0;
 static          time32_t exitTime = 0;
 
-constexpr system_tick_t CLOUD_CONNECT_TIMEOUT = 10 * 60 * 1000;
+constexpr system_tick_t CLOUD_CONNECT_TIMEOUT = HAL_PLATFORM_CELLULAR_CONN_TIMEOUT;
 constexpr system_tick_t CLOUD_DISCONNECT_TIMEOUT = 1 * 60 * 1000;
 
 time32_t sNetworkOffTimestamp = 0;

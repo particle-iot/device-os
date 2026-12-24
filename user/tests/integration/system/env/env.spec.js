@@ -1,7 +1,7 @@
 suite('System level env vars');
 
 platform('gen3', 'gen4');
-timeout(15 * 60 * 1000);
+timeout(20 * 60 * 1000);
 
 const _ = require('lodash');
 

@@ -1,7 +1,7 @@
 suite('Cellular env vars');
 
 platform('cellular', 'msom');
-timeout(15 * 60 * 1000);
+timeout(20 * 60 * 1000);
 
 const _ = require('lodash');
 

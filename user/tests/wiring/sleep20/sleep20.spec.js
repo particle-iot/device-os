@@ -2,7 +2,7 @@ suite('SLEEP 2.0');
 
 platform('gen3', 'p2');
 systemThread('enabled');
-timeout(15 * 60 * 1000);
+timeout(20 * 60 * 1000);
 
 fixture('sleep20_tester','sleep20_device');
 

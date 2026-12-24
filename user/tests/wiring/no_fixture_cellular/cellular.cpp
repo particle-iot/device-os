@@ -311,7 +311,7 @@ test(MDM_01_socket_writes_with_length_more_than_1023_work_correctly) {
     const int requestSize = strlen(request.get());
 
     Cellular.connect();
-    waitFor(Cellular.ready, 120000);
+    waitFor(Cellular.ready, HAL_PLATFORM_CELLULAR_CONN_TIMEOUT);
 
     TCPClient c;
     int res = c.connect("httpbin.org", 80);

@@ -43,7 +43,7 @@ namespace {
 
 const system_tick_t AT_PROBE_TIMEOUT = 3000;
 const unsigned AT_PROBE_ATTEMPTS = 3;
-const system_tick_t CONNECT_TIMEOUT = 5 * 60 * 1000;
+const system_tick_t CONNECT_TIMEOUT = HAL_PLATFORM_CELLULAR_CONN_TIMEOUT;
 const system_tick_t DISCONNECT_TIMEOUT = 60 * 1000;
 // Reduce strain on network during testing by limiting the cycle period
 const system_tick_t MIN_CYCLE_PERIOD = 30 * 1000;

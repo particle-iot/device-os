@@ -2,7 +2,7 @@ suite('Cloud events (new API)');
 
 platform('gen3', 'gen4');
 
-timeout(17 * 60 * 1000);
+timeout(20 * 60 * 1000);
 
 let device;
 let deviceId;

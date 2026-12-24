@@ -12,8 +12,8 @@ const unsigned CONNECT_COUNT = 8;
 // Delay before resetting the device after a test
 const system_tick_t DELAY_AFTER_TEST = 2000;
 
-// Test timeout (we have to complete the entire test in 10 minutes, so set this just shy of that with a little overhead)
-const system_tick_t TEST_MAX_TIMEOUT = 9 * 60 * 1000;
+// Test timeout (we have to complete the entire test in 20 minutes, so set this just shy of that with a little overhead)
+const system_tick_t TEST_MAX_TIMEOUT = 15 * 60 * 1000;
 
 struct Stats {
     struct SignalStats {

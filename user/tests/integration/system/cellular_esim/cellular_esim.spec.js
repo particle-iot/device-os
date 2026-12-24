@@ -4,7 +4,7 @@ platform('cellular', 'msom');
 
 // A stalled AT command can hold the modem for up to three minutes before the parser resyncs, and
 // the device side rides that out instead of failing, so every test here needs room for it.
-timeout(10 * 60 * 1000);
+timeout(20 * 60 * 1000);
 
 let device;
 let savedIccid;

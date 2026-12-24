@@ -7,7 +7,7 @@
 
 namespace {
 
-constexpr system_tick_t CLOUD_CONNECT_TIMEOUT = 10 * 60 * 1000;
+constexpr system_tick_t CLOUD_CONNECT_TIMEOUT = HAL_PLATFORM_MAX_CLOUD_CONNECT_TIME;
 constexpr system_tick_t CLOUD_DISCONNECT_TIMEOUT = 1 * 60 * 1000;
 constexpr uint32_t WAIT_FOR_LOW_POWER_ACTIVE_MS = 20000;
 constexpr uint32_t WAIT_FOR_LOW_POWER_MEAS_MS = 10000;
