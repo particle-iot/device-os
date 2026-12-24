@@ -120,6 +120,11 @@ int inflate_reset_impl(inflate_ctx* ctx) {
         memset(ctx->temp_file_name, 0, len);
         strncpy(ctx->temp_file_name, INFLATE_TMP_FILE_BASE_PATH, len);
         rand.genBase32(ctx->temp_file_name + sizeof(INFLATE_TMP_FILE_BASE_PATH) - 1, INFLATE_TMP_FILE_RAND_PART_SIZE);
+    } else {
+        lfs_file_close(&fs->instance, &ctx->temp_file);
+        ctx->temp_file = {};
+        ctx->write_cache_pos = 0;
+        ctx->read_cache_pos = 0;
     }
     CHECK(openFile(&ctx->temp_file, ctx->temp_file_name, LFS_O_RDWR | LFS_O_CREAT | LFS_O_TRUNC));
     // Pre-allocate
