@@ -622,9 +622,15 @@ int QuectelNcpClient::dataChannelFlowControl(bool state) {
     if (state && !inFlowControl_) {
         inFlowControl_ = true;
         CHECK_TRUE(muxer_.suspendChannel(QUECTEL_NCP_PPP_CHANNEL) == 0, SYSTEM_ERROR_INTERNAL);
+#if HAL_PLATFORM_RTL872X
+        LOG(INFO, "Data channel paused");
+#endif // HAL_PLATFORM_RTL872X
     } else if (!state && inFlowControl_) {
         inFlowControl_ = false;
         CHECK_TRUE(muxer_.resumeChannel(QUECTEL_NCP_PPP_CHANNEL) == 0, SYSTEM_ERROR_INTERNAL);
+#if HAL_PLATFORM_RTL872X
+        LOG(INFO, "Data channel resumed");
+#endif // HAL_PLATFORM_RTL872X
     }
     return SYSTEM_ERROR_NONE;
 }
