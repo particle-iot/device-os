@@ -41,6 +41,7 @@ public:
 
     // Size of the data available for reading
     size_t size() const;
+    size_t bufferSize() const;
     size_t read(char* data, size_t size);
 
 private:
@@ -53,5 +54,9 @@ private:
     size_t write(uint8_t b) override;
     size_t write(const uint8_t* data, size_t size) override;
 };
+
+inline size_t DeviceLog::bufferSize() const {
+    return buf_.size();
+}
 
 } // namespace particle

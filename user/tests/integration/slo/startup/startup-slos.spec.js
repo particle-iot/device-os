@@ -20,7 +20,7 @@ const { waitFlashStatusEvent } = require('../../test/ota');
 // Parameters validated by this test
 const THRESHOLDS = {
     p2: {
-        targetAppFlashSize: 29000,
+        targetAppFlashSize: 37000,
         targetFreeRam: 3040870,        // 2.9MB
         targetTime: {
             pre_startup: 130000,
@@ -30,7 +30,7 @@ const THRESHOLDS = {
         }
     },
     trackerm: {
-        targetAppFlashSize: 29000,
+        targetAppFlashSize: 37000,
         targetFreeRam: 2924544,        // 2.8MB
         targetTime: {
             pre_startup: 130000,
@@ -40,7 +40,7 @@ const THRESHOLDS = {
         }
     },
     msom: {
-        targetAppFlashSize: 29000,
+        targetAppFlashSize: 37000,
         targetFreeRam: 2924544,        // 2.8MB
         targetTime: {
             pre_startup: 130000,
@@ -107,7 +107,7 @@ const THRESHOLDS = {
     },
     // See rational on this magic number: https://app.clubhouse.io/particle/story/72460/build-device-os-test-runner-integration-test-that-validates-the-minimum-flash-space-and-connects-quickly-slo#activity-72937
     default: {
-        targetAppFlashSize: 27000,
+        targetAppFlashSize: 34000,
         targetFreeRam: 60000,
         targetTime: {
             pre_startup: 320000,
@@ -142,10 +142,11 @@ test('03_slo_startup_stats', async function () {
     const thresh = Object.assign({}, THRESHOLDS['default'], THRESHOLDS[dut.platform.name]);
 
     // show actuals first before assertions
-    console.log(`actual_free_mem=${startupStats.free_mem} target_free_mem=${thresh.targetFreeRam} platform=${dut.platform.name}`);
+    const targetFreeRam = thresh.targetFreeRam - startupStats.device_log_buffer_size;
+    console.log(`actual_free_mem=${startupStats.free_mem} target_free_mem=${targetFreeRam} platform=${dut.platform.name}`);
 
     // make free ram assertion
-    expect(startupStats.free_mem).to.be.at.least(thresh.targetFreeRam);
+    expect(startupStats.free_mem).to.be.at.least(targetFreeRam);
 
     ///
     // Assertions against the minimum flash space SLO

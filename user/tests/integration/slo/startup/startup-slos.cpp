@@ -2,6 +2,7 @@
 
 #include "application.h"
 #include "test.h"
+#include "test_suite.h"
 
 //required for linking FLASH_ModuleLength on Gen3 to work: 
 extern "C" int hal_exflash_read(uintptr_t addr, uint8_t* data_buf, size_t data_size) {
@@ -156,6 +157,8 @@ test(03_slo_startup_stats) {
     Variant stats;
     stats.set("free_mem", free_mem);
     stats.set("app_flash_size", app_flash_size);
+    const auto deviceLog = TestSuite::instance()->deviceLog();
+    stats.set("device_log_buffer_size", (unsigned)(deviceLog ? deviceLog->bufferSize() : 0));
     Variant time;
     time.set("pre_startup", globalInitTimeFromPreStartup);
     time.set("startup", globalInitTimeFromStartup);
