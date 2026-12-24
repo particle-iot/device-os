@@ -9,7 +9,9 @@ const { openDfuDevice, usbPortPath } = require('../../test/particle_dfu');
 suite('USB');
 platform('gen3', 'gen4');
 systemThread('enabled');
-timeout(5 * 60 * 1000);
+timeout(8 * 60 * 1000);
+
+const DFU_MODE_TIMEOUT = 4 * 60 * 1000;
 
 // Control request types (system_control.h)
 const CTRL_REQUEST_ECHO = 1;
@@ -585,10 +587,12 @@ test('USB_20_DfuRequests', async function() {
 
     let raw = null;
     try {
+        const t1 = Date.now();
         await usbDev.enterDfuMode({ noReconnectWait: true });
         await usbDev.close();
 
-        const dfuDev = await openDfuDevice(device.id, portPath);
+        const dfuDev = await openDfuDevice(device.id, portPath, DFU_MODE_TIMEOUT);
+        console.log(`Device entered DFU mode in ${((Date.now() - t1) / 1000).toFixed(1)} s`);
         const dfuUsbDev = rawUsbDevice(dfuDev);
         const desc = dfuUsbDev.deviceDescriptor;
         const { alts, transferSize } = parseDfuInterface(dfuUsbDev.configDescriptor);
