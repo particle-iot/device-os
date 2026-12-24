@@ -2930,6 +2930,10 @@ int SaraNcpClient::processEventsImpl() {
             CHECK_PARSER(parser_.execCommand("AT+UCGED=5"));
         }
         CHECK_PARSER(parser_.execCommand("AT+UCGED?"));
+        if (ncpId() == PLATFORM_NCP_SARA_R510 && eps_.status() == CellularRegistrationStatus::DENIED) {
+            CHECK_PARSER(parser_.execCommand("AT+CEER"));
+            CHECK_PARSER(parser_.execCommand("AT+CRSM=176,28539,0,0,12")); // EF_FPLMN
+        }
     }
 
     if (connState_ == NcpConnectionState::CONNECTING &&
