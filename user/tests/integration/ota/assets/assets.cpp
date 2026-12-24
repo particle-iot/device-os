@@ -418,7 +418,7 @@ test(15_assets_read_using_filesystem) {
         dummy.reset(new uint8_t[freeMem - FREE_MEM_TO_LEAVE]);
         assertTrue(dummy.get());
     }
-    assertEqual(0, validateAndReportAssets(1));
+    assertEqual(0, validateAndReportAssets(1, /* resetAndSkip */ false, /* seekBackwards */ true));
 #else
     skip();
 #endif // HAL_PLATFORM_INFLATE_USE_FILESYSTEM
