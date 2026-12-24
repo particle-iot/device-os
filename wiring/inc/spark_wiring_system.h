@@ -757,10 +757,13 @@ public:
 
     template<typename Condition, typename While>
     static bool waitConditionWhile(Condition _condition, While _while) {
-        while (_while() && !_condition()) {
+        while (!_condition()) {
+            if (!_while()) {
+                return false;
+            }
             spark_process();
         }
-        return _condition();
+        return true;
     }
 
     template<typename Condition>
