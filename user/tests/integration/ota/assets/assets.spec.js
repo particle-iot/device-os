@@ -16,6 +16,8 @@ chai.use(chaiExclude);
 // Better logging on failure
 chai.config.truncateThreshold = 2000; // default truncation is only 40, which barely shows us the error
 
+const PRODUCT_FIRMWARE_UPLOAD_ATTEMPTS = 3;
+
 let api = null;
 let auth = null;
 let device = null;
@@ -122,6 +124,21 @@ async function uploadProductFirmware(removeOnly) {
 			[`bundle_${timestamp}.zip`]: bundle
 		}
 	});
+}
+
+async function uploadProductFirmwareWithRetries() {
+	for (let i = 1;; ++i) {
+		try {
+			await uploadProductFirmware(false /* removeOnly */);
+			return;
+		} catch (err) {
+			if (i >= PRODUCT_FIRMWARE_UPLOAD_ATTEMPTS) {
+				throw err;
+			}
+			console.log(`Failed to upload product firmware, retrying: ${err.message}`);
+			await delayMs(5000);
+		}
+	}
 }
 
 async function flash(ctx, data, name, { timeout = 5 * 60 * 1000, retry = 5 } = {}) {
@@ -391,7 +408,7 @@ test('07_ad_hoc_ota_restore', async function() {
 test('08_product_ota_start', async function() {
 	// Regenerate
 	await generateAssets();
-	await uploadProductFirmware(false /* removeOnly */);
+	await uploadProductFirmwareWithRetries();
 
 	await api.updateDevice({ deviceId, auth, development: false, flash: true, product, desiredFirmwareVersion: productVersion });
 	const dev = await api.getDevice({ deviceId, auth });
