@@ -3,6 +3,7 @@
 
 #include "application.h"
 #include "test.h"
+#include "test_suite.h"
 #include "scope_guard.h"
 #if HAL_PLATFORM_IFAPI
 #include "ifapi.h"
@@ -690,8 +691,14 @@ test(11_publish_at_max_rate) {
     // assertTrue(publishLimitReached);
 
     delay(1000);
-    auto freeHeapAfter = System.freeMemory();
-    assertTrue(freeHeapAfter >= freeHeapBefore || freeHeapBefore - freeHeapAfter < 200);
+    const auto heapRestored = [&]() {
+        return System.freeMemory() + 200 > freeHeapBefore;
+    };
+    if (TestSuite::instance()->deviceLog()) {
+        assertTrue(System.waitCondition(heapRestored, 5000));
+    } else {
+        assertTrue(heapRestored());
+    }
 
     pushMailboxMsg(String::format("events=%u;max_flight=%u;total_data=%u;time=%u;heap_usage=%u", eventsSent, maxEventsInFlight,
             dataSent, (unsigned)(t2 - t1), freeHeapBefore - minFreeHeap), 5000 /* wait */);
