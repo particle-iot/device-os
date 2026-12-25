@@ -85,6 +85,8 @@ uint8_t endpointTypeToRtl(EndpointType type) {
 
 // The SDK's lock in the PCD (no header for it)
 const size_t RTL_USB_PCD_SPINLOCK_OFFSET = 0x180;
+// task_struct of the SDK's interrupt task in the PCD (no header for it)
+const size_t RTL_USB_PCD_ISR_TASK_OFFSET = 0x194;
 
 const unsigned int RTL_USB_RESET_COUNT_THRESHOLD = 100;
 
@@ -280,6 +282,12 @@ int RtlUsbDriver::detach() {
 
     usb_hal_disable_global_interrupt();
     usbd_unregister_class();
+#if MODULE_FUNCTION != MOD_FUNC_BOOTLOADER
+    if (rtlDev_ && pcd()) {
+        SdkLock sdk(pcd());
+        rtw_delete_task((struct task_struct*)((uint8_t*)pcd() + RTL_USB_PCD_ISR_TASK_OFFSET));
+    }
+#endif // MODULE_FUNCTION != MOD_FUNC_BOOTLOADER
     usbd_deinit();
     resetCount_ = 0;
     cancelledInEps_ = 0;
