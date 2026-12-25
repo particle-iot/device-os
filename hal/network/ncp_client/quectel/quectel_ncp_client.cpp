@@ -3148,6 +3148,7 @@ int QuectelNcpClient::processEventsImpl() {
     CHECK_PARSER(parser_.execCommand("AT+QNWINFO"));
     CHECK_PARSER(parser_.execCommand("AT+QENG=\"servingcell\""));
 
+    checkRegistrationState();
     if (connState_ == NcpConnectionState::CONNECTING && millis() - regStartTime_ >= registrationTimeout_) {
         if (apduChannel_ > 0) {
             // Both a backoff and a power cycle take the SIM down with the app's APDU session, e.g.

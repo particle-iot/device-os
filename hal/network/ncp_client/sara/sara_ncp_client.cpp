@@ -2936,6 +2936,7 @@ int SaraNcpClient::processEventsImpl() {
         }
     }
 
+    checkRegistrationState();
     if (connState_ == NcpConnectionState::CONNECTING &&
             millis() - regStartTime_ >= registrationTimeout_) {
         registrationFailed();
