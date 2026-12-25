@@ -2932,6 +2932,7 @@ int SaraNcpClient::processEventsImpl() {
         CHECK_PARSER(parser_.execCommand("AT+UCGED?"));
     }
 
+    checkRegistrationState();
     if (connState_ == NcpConnectionState::CONNECTING &&
             millis() - regStartTime_ >= registrationTimeout_) {
         registrationFailed();
