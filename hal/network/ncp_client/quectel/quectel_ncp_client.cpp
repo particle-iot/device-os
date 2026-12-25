@@ -771,7 +771,7 @@ int QuectelNcpClient::esimCheckProfiles() {
     });
 
     char enabledIccid[32] = {};
-    const int usable = esimHasUsableProfile(enabledIccid, sizeof(enabledIccid));
+    const int usable = esimHasUsableProfile(enabledIccid, sizeof(enabledIccid), true /* duringInit */);
     if (usable < 0) {
         // Never enter/exit IDLE on an error
         LOG_DEBUG(TRACE, "Could not read eSIM profiles: %d", usable);
