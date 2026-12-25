@@ -184,6 +184,7 @@ test('USB_RECOVERY_05_CDC_TX_STORM_TRIGGER', async function() {
     const RECOVERY_MS = 15000; // Longer than a watchdog reattach + re-enumeration
     const line = Buffer.from('x'.repeat(63) + '\n');
 
+    await device.pauseDeviceLog();
     await cdc.open();
     await sleep(300);  // Let the host read for a moment
     cdc.pauseInput();  // Keep the port open but stop reading: Linux stops collecting CDC IN once its tty buffer fills
