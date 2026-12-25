@@ -124,7 +124,7 @@ const system_tick_t COOLDOWN_SLACK = 12 * 1000;
 // The 20 s window is only noticed at the next 15 s registration check
 const system_tick_t CYCLE_TIMEOUT = 3 * 60 * 1000;
 const system_tick_t CONNECT_TIMEOUT = HAL_PLATFORM_CELLULAR_CONN_TIMEOUT;
-const system_tick_t BAND_CHECK_TIME = 2 * 60 * 1000;
+const system_tick_t BAND_CHECK_TIME = 3 * 60 * 1000;
 
 // Re-derived rather than held in a static, which would not survive the reset the band lock needs
 bool shouldSkip() {
@@ -234,9 +234,9 @@ int cbQCFGGsmBand(int type, const char* buf, int len, char* bands) {
     return WAIT;
 }
 
-int cbCEREG(int type, const char* buf, int len, int* status) {
+int cbCOPS(int type, const char* buf, int len, char* oper) {
     if (type == TYPE_PLUS) {
-        sscanf(buf, "\r\n+CEREG: %*d,%d", status);
+        sscanf(buf, "\r\n+COPS: %*d,%*d,\"%31[^\"]", oper);
     }
     return WAIT;
 }
@@ -252,9 +252,9 @@ bool setQuectelLteMask(const CellularBandMask& mask) {
 bool registersWithin(system_tick_t timeout) {
     const system_tick_t start = millis();
     while (millis() - start < timeout) {
-        int status = -1;
-        Cellular.command(cbCEREG, &status, 10000, "AT+CEREG?\r\n");
-        if (status == 1 || status == 5) {
+        char oper[32] = {};
+        Cellular.command(cbCOPS, oper, 10000, "AT+COPS?\r\n");
+        if (*oper) {
             return true;
         }
         delay(1000);
