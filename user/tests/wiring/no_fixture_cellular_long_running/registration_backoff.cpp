@@ -83,11 +83,13 @@ ModemType getModemType() {
     return modemType;
 }
 
-// Bands none of the carriers we roam on run, the first one the modem supports wins
+// Bands none of the carriers we roam on run, the first one the modem supports and doesn't register on wins
 // 26 is the old Sprint 800, 20 is EU 800 and has no signal on the rig
 // A Particle SIM roams T-Mobile, Verizon, AT&T and Alaska Wireless, band 13 is the Verizon trap
 // If a run ever registers anyway, suspect refarmed spectrum first
-const unsigned CANDIDATE_BANDS[] = { 26, 20 };
+const unsigned UNUSED_BAND = 20;
+// Tried in this order if the modem doesn't support the band above
+const unsigned OTHER_BANDS[] = { 26, 25, 4, 12, 13 };
 
 CellularBandMask supportedBandMask() {
     const int ncpId = getNcpId();
@@ -97,27 +99,14 @@ CellularBandMask supportedBandMask() {
     );
 }
 
-// 0 when the modem supports none of them, there is nothing safe to lock to
-unsigned testBand() {
-    const CellularBandMask supported = supportedBandMask();
-    for (unsigned i = 0; i < sizeof(CANDIDATE_BANDS) / sizeof(CANDIDATE_BANDS[0]); i++) {
-        const CellularBandMask one((uint64_t)1 << (CANDIDATE_BANDS[i] - 1));
-        if (!(supported & one).isEmpty()) {
-            return CANDIDATE_BANDS[i];
-        }
-    }
-    return 0;
+CellularBandMask bandMask(unsigned band) {
+    return CellularBandMask((uint64_t)1 << (band - 1));
 }
 
-CellularBandMask testBandMask() {
-    const unsigned band = testBand();
-    return band ? CellularBandMask((uint64_t)1 << (band - 1)) : CellularBandMask();
+bool supportsBand(unsigned band) {
+    return !(supportedBandMask() & bandMask(band)).isEmpty();
 }
 
-// The mask is 128 bits, bit n-1 per band, lowercase hex with no leading zeros
-String bandMaskString() {
-    return String((const char*)testBandMask().toString());
-}
 // One free stage, the same shape as production's six
 const uint32_t TEST_FIRST_STAGES = 1;
 const uint32_t TEST_INTERVALS[] = { 45 * 1000, 60 * 1000, 75 * 1000 };
@@ -135,12 +124,13 @@ const system_tick_t COOLDOWN_SLACK = 12 * 1000;
 // The 20 s window is only noticed at the next 15 s registration check
 const system_tick_t CYCLE_TIMEOUT = 3 * 60 * 1000;
 const system_tick_t CONNECT_TIMEOUT = HAL_PLATFORM_CELLULAR_CONN_TIMEOUT;
+const system_tick_t BAND_CHECK_TIME = 2 * 60 * 1000;
 
 // Re-derived rather than held in a static, which would not survive the reset the band lock needs
 bool shouldSkip() {
     return (TestSuite::instance()->network() != NETWORK_INTERFACE_ALL &&
             TestSuite::instance()->network() != NETWORK_INTERFACE_CELLULAR) ||
-            testBand() == 0;
+            getModemType() == ModemType::UNSUPPORTED;
 }
 
 bool inCooldownNow = false;
@@ -237,6 +227,73 @@ CellularBandMask readCurrentLteMask() {
     return bands;
 }
 
+int cbQCFGGsmBand(int type, const char* buf, int len, char* bands) {
+    if (type == TYPE_PLUS) {
+        sscanf(buf, "\r\n+QCFG: \"band\",0x%4[^,]", bands);
+    }
+    return WAIT;
+}
+
+int cbCEREG(int type, const char* buf, int len, int* status) {
+    if (type == TYPE_PLUS) {
+        sscanf(buf, "\r\n+CEREG: %*d,%d", status);
+    }
+    return WAIT;
+}
+
+bool setQuectelLteMask(const CellularBandMask& mask) {
+    char gsm[5] = {};
+    return Cellular.command(cbQCFGGsmBand, gsm, 30000, "AT+QCFG=\"band\"\r\n") == RESP_OK && *gsm &&
+            Cellular.command(30000, "AT+CFUN=4\r\n") == RESP_OK &&
+            Cellular.command(30000, "AT+QCFG=\"band\",%s,%s,0,1\r\n", gsm, (const char*)mask.toString()) == RESP_OK &&
+            Cellular.command(30000, "AT+CFUN=1\r\n") == RESP_OK;
+}
+
+bool registersWithin(system_tick_t timeout) {
+    const system_tick_t start = millis();
+    while (millis() - start < timeout) {
+        int status = -1;
+        Cellular.command(cbCEREG, &status, 10000, "AT+CEREG?\r\n");
+        if (status == 1 || status == 5) {
+            return true;
+        }
+        delay(1000);
+    }
+    return false;
+}
+
+// 0 when the modem registers on all of them, there is nothing safe to lock to
+unsigned findTestBand() {
+    if (supportsBand(UNUSED_BAND)) {
+        return UNUSED_BAND;
+    }
+    Cellular.off();
+    if (!waitFor(Cellular.isOff, CONNECT_TIMEOUT)) {
+        return 0;
+    }
+    Cellular.on();
+    if (!waitFor(Cellular.isOn, CONNECT_TIMEOUT)) {
+        return 0;
+    }
+    unsigned result = 0;
+    for (const unsigned band: OTHER_BANDS) {
+        if (!supportsBand(band)) {
+            continue;
+        }
+        if (!setQuectelLteMask(bandMask(band))) {
+            Log.error("Failed to lock the modem to band %u", band);
+            break;
+        }
+        if (!registersWithin(BAND_CHECK_TIME)) {
+            result = band;
+            break;
+        }
+        Log.info("Modem registers on band %u, trying the next one", band);
+    }
+    setQuectelLteMask(supportedBandMask());
+    return result;
+}
+
 int modemFunctionality() {
     int value = -1;
     const int r = Cellular.command(cfunCallback, &value, 10000, "AT+CFUN?\r\n");
@@ -264,10 +321,14 @@ test(REG_BACKOFF_00_init) {
     Cellular.on();
     assertTrue(waitFor(Cellular.isOn, CONNECT_TIMEOUT));
 
+    const unsigned band = findTestBand();
+    assertNotEqual(band, (unsigned)0);
+
     // The runner reads this and flashes it back as an env var asset
     // Env vars are read at boot, so it has to be on the device before the reset below
-    const String mask = bandMaskString();
-    Log.info("Requesting band lock, LTE mask %s (band %u only)", mask.c_str(), testBand());
+    // The mask is 128 bits, bit n-1 per band, lowercase hex with no leading zeros
+    const String mask((const char*)bandMask(band).toString());
+    Log.info("Requesting band lock, LTE mask %s (band %u only)", mask.c_str(), band);
     pushMailboxMsg(String::format("REG_BACKOFF_BANDS=%s", mask.c_str()), 20000 /* wait */);
 
     Cellular.disconnect();
@@ -284,19 +345,18 @@ test(REG_BACKOFF_01_the_band_lock_is_in_force) {
     }
 
     // A walk that fails because the lock never landed looks exactly like a broken backoff
-    const String mask = bandMaskString();
     assertTrue(System.hasEnv("PARTICLE_CELLULAR_PREFERRED_BANDS"));
-    assertEqual(System.getEnv("PARTICLE_CELLULAR_PREFERRED_BANDS"), mask);
+    const String mask = System.getEnv("PARTICLE_CELLULAR_PREFERRED_BANDS");
 
     Cellular.on();
     assertTrue(waitFor(Cellular.isOn, CONNECT_TIMEOUT));
 
     // The env var only says what we asked for, this is what the modem is enforcing
     const CellularBandMask applied = readCurrentLteMask();
-    const CellularBandMask expected = testBandMask();
+    const CellularBandMask expected(mask.c_str());
     Log.info("LTE band mask the modem is enforcing: %s, requested %s",
             (const char*)applied.toString(), (const char*)expected.toString());
-    assertFalse(applied.isEmpty());
+    assertFalse(expected.isEmpty());
     assertTrue(applied == expected);
 }
 
