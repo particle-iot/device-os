@@ -2,6 +2,8 @@
 
 const usb = require('particle-usb');
 
+const PORT_RESET_DELAY = 30000;
+
 function sleep(ms) {
     return new Promise((resolve) => setTimeout(resolve, ms));
 }
@@ -11,8 +13,21 @@ function usbPortPath(dev) {
     return `${busNumber}-${portNumbers.join('.')}`;
 }
 
+async function resetUsbPort(dev) {
+    const usbDev = dev.usbDevice.internalObject;
+    usbDev.open();
+    try {
+        // Fails if the device is enumerated again
+        await new Promise((resolve) => usbDev.reset(() => resolve()));
+    } finally {
+        usbDev.close();
+    }
+}
+
 async function openDfuDevice(deviceId, portPath, timeout = 60000) {
-    const deadline = Date.now() + timeout;
+    const start = Date.now();
+    const deadline = start + timeout;
+    let portReset = false;
     let lastError = null;
     for (;;) {
         try {
@@ -22,6 +37,11 @@ async function openDfuDevice(deviceId, portPath, timeout = 60000) {
                 throw new Error(`no device at USB port ${portPath}`);
             }
             if (!dev.isInDfuMode) {
+                if (!portReset && Date.now() - start >= PORT_RESET_DELAY) {
+                    portReset = true;
+                    console.log(`${deviceId} is still in normal mode, resetting USB port ${portPath}`);
+                    await resetUsbPort(dev);
+                }
                 throw new Error('device is in normal mode');
             }
             await dev.open();
