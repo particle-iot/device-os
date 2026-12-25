@@ -90,6 +90,7 @@ void checkIPAddress(const char* name, const IPAddress& address)
 test(CELLULAR_01_local_ip_cellular_config)
 {
     connect_to_cloud(HAL_PLATFORM_MAX_CLOUD_CONNECT_TIME);
+    assertTrue(Cellular.ready());
     checkIPAddress("local", Cellular.localIP());
 }
 
@@ -100,6 +101,7 @@ test(CELLULAR_02_resolve) {
 
 test(CELLULAR_03_resolve) {
     connect_to_cloud(HAL_PLATFORM_MAX_CLOUD_CONNECT_TIME);
+    assertTrue(Cellular.ready());
     IPAddress addr = Cellular.resolve("this.is.not.a.real.host");
     assertEqual(addr, 0);
 }
