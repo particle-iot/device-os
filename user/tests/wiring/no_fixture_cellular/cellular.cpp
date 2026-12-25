@@ -461,6 +461,15 @@ private:
     char firstLine_[64] = {};
 };
 
+bool waitAtReply() {
+    for (unsigned i = 0; i < 3; i++) {
+        if (Cellular.command(5000, "AT\r\n") == RESP_OK) {
+            return true;
+        }
+    }
+    return false;
+}
+
 struct HeldCommand {
     const char* cmd;
     volatile int result;
@@ -501,10 +510,12 @@ test(MDM_02_at_commands_with_long_response_are_correctly_parsed_and_flow_control
     // Hold RTS from a GPIO. The UART keeps receiving, so anything the modem sends still shows up
     hal_usart_begin_config(HAL_PLATFORM_CELLULAR_SERIAL, baud, SERIAL_8N1 | SERIAL_FLOW_CONTROL_CTS, nullptr);
     pinMode(rts, OUTPUT);
-    digitalWrite(rts, HIGH);
+    digitalWrite(rts, LOW);
     SCOPE_GUARD({
         hal_usart_begin_config(HAL_PLATFORM_CELLULAR_SERIAL, baud, SERIAL_8N1 | SERIAL_FLOW_CONTROL_RTS_CTS, nullptr);
     });
+    assertTrue(waitAtReply());
+    digitalWrite(rts, HIGH);
     delay(RTS_SETTLE_MS);
 
     AtLineCounter counter;
