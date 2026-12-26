@@ -50,6 +50,12 @@ LOG_SOURCE_CATEGORY("net.rltkncp");
 
 using namespace particle::net;
 
+namespace {
+
+const system_tick_t RX_GAP_LOG_THRESHOLD = 10000;
+
+} // anonymous
+
 RealtekNcpNetif::RealtekNcpNetif()
         : BaseNetif(),
           exit_(false),
@@ -400,6 +406,23 @@ int RealtekNcpNetif::ncpDataHandlerCb(int id, const uint8_t* data, size_t size, 
         // LOG(INFO, "lwip input, size: %ld, sg_len: %d p->if_idx: %d", size, sg_len, p->if_idx);
 
         rltk_wlan_recv(0, sg_list, sg_len);
+        const auto now = HAL_Timer_Get_Milli_Seconds();
+        if (now - self->lastRxTime_ >= RX_GAP_LOG_THRESHOLD) {
+            LOG(INFO, "No packets received for %u ms", (unsigned)(now - self->lastRxTime_));
+        }
+        self->lastRxTime_ = now;
+        if (!(*(const uint8_t*)p->payload & 0x01)) { // Not a broadcast or multicast packet
+            if (now - self->lastUnicastRxTime_ >= RX_GAP_LOG_THRESHOLD) {
+                LOG(INFO, "No unicast packets received for %u ms, last packet sent %u ms ago",
+                        (unsigned)(now - self->lastUnicastRxTime_), (unsigned)(now - self->lastTxTime_));
+            }
+            self->lastUnicastRxTime_ = now;
+        }
+        if (self->rxDropped_ > 0) {
+            LOG(INFO, "No memory for received packets for %u ms, %u packets dropped", (unsigned)(now - self->rxNoMemoryTime_),
+                    self->rxDropped_);
+            self->rxDropped_ = 0;
+        }
 #if ETH_PAD_SIZE
         /* reclaim the padding word */
         pbuf_add_header(p, ETH_PAD_SIZE);
@@ -411,6 +434,16 @@ int RealtekNcpNetif::ncpDataHandlerCb(int id, const uint8_t* data, size_t size, 
             LOG_DEBUG(WARN, "Error inputing packet %d", err);
             pbuf_free(p);
         }
+    } else {
+        const auto now = HAL_Timer_Get_Milli_Seconds();
+        if (self->rxDropped_ == 0) {
+            self->rxNoMemoryTime_ = now;
+        } else if (now - self->rxNoMemoryTime_ >= RX_GAP_LOG_THRESHOLD) {
+            LOG(WARN, "No memory for received packets for %u ms, %u packets dropped, still no memory",
+                    (unsigned)(now - self->rxNoMemoryTime_), self->rxDropped_);
+            self->rxNoMemoryTime_ = now;
+        }
+        self->rxDropped_++;
     }
     return 0;
 }
@@ -454,6 +487,7 @@ err_t RealtekNcpNetif::linkOutput(pbuf* p) {
         if (rltk_wlan_send(0, sg_list, sg_len, p->tot_len)) {
             LOG(ERROR, "rltk_wlan_send ERROR!!!, size: %d", p->tot_len);
         }
+        lastTxTime_ = HAL_Timer_Get_Milli_Seconds();
     }
 
 #if ETH_PAD_SIZE

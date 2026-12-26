@@ -94,6 +94,11 @@ private:
     std::atomic<NcpState> expectedNcpState_;
     std::atomic<NcpConnectionState> expectedConnectionState_;
     particle::WifiNetworkManager* wifiMan_ = nullptr;
+    system_tick_t lastRxTime_ = 0;
+    system_tick_t lastUnicastRxTime_ = 0;
+    system_tick_t lastTxTime_ = 0;
+    system_tick_t rxNoMemoryTime_ = 0;
+    unsigned rxDropped_ = 0;
     std::unique_ptr<char[]> hostname_;
 };
 
