@@ -70,6 +70,7 @@ ModemType getModemType() {
         case PLATFORM_NCP_QUECTEL_BG95_S5:
         case PLATFORM_NCP_QUECTEL_BG96:
         case PLATFORM_NCP_QUECTEL_EG91_NAX:
+        case PLATFORM_NCP_QUECTEL_EG91_NA:
         case PLATFORM_NCP_QUECTEL_EG91_E:
         case PLATFORM_NCP_QUECTEL_EG91_EX:
             modemType = ModemType::QUECTEL; break;
@@ -83,13 +84,24 @@ ModemType getModemType() {
     return modemType;
 }
 
-// Bands none of the carriers we roam on run, the first one the modem supports and doesn't register on wins
+bool isEg91() {
+    switch (getNcpId()) {
+        case PLATFORM_NCP_QUECTEL_EG91_NAX:
+        case PLATFORM_NCP_QUECTEL_EG91_NA:
+        case PLATFORM_NCP_QUECTEL_EG91_E:
+        case PLATFORM_NCP_QUECTEL_EG91_EX:
+            return true;
+        default:
+            return false;
+    }
+}
+
+// Bands none of the carriers we roam on run, the first one the modem supports wins
 // 26 is the old Sprint 800, 20 is EU 800 and has no signal on the rig
 // A Particle SIM roams T-Mobile, Verizon, AT&T and Alaska Wireless, band 13 is the Verizon trap
 // If a run ever registers anyway, suspect refarmed spectrum first
-const unsigned UNUSED_BAND = 20;
-// Tried in this order if the modem doesn't support the band above
-const unsigned OTHER_BANDS[] = { 26, 25, 4, 12, 13 };
+// EG91 may still register on these, see lockOperator()
+const unsigned CANDIDATE_BANDS[] = { 20, 26, 13 };
 
 CellularBandMask supportedBandMask() {
     const int ncpId = getNcpId();
@@ -103,8 +115,15 @@ CellularBandMask bandMask(unsigned band) {
     return CellularBandMask((uint64_t)1 << (band - 1));
 }
 
-bool supportsBand(unsigned band) {
-    return !(supportedBandMask() & bandMask(band)).isEmpty();
+// 0 when the modem supports none of them, there is nothing safe to lock to
+unsigned testBand() {
+    const CellularBandMask supported = supportedBandMask();
+    for (const unsigned band: CANDIDATE_BANDS) {
+        if (!(supported & bandMask(band)).isEmpty()) {
+            return band;
+        }
+    }
+    return 0;
 }
 
 // One free stage, the same shape as production's six
@@ -124,7 +143,8 @@ const system_tick_t COOLDOWN_SLACK = 12 * 1000;
 // The 20 s window is only noticed at the next 15 s registration check
 const system_tick_t CYCLE_TIMEOUT = 3 * 60 * 1000;
 const system_tick_t CONNECT_TIMEOUT = HAL_PLATFORM_CELLULAR_CONN_TIMEOUT;
-const system_tick_t BAND_CHECK_TIME = 3 * 60 * 1000;
+const system_tick_t OPERATOR_SELECTION_TIMEOUT = 3 * 60 * 1000;
+const system_tick_t OPERATOR_LOCK_CHECK_TIME = 60 * 1000;
 
 // Re-derived rather than held in a static, which would not survive the reset the band lock needs
 bool shouldSkip() {
@@ -227,13 +247,6 @@ CellularBandMask readCurrentLteMask() {
     return bands;
 }
 
-int cbQCFGGsmBand(int type, const char* buf, int len, char* bands) {
-    if (type == TYPE_PLUS) {
-        sscanf(buf, "\r\n+QCFG: \"band\",0x%4[^,]", bands);
-    }
-    return WAIT;
-}
-
 int cbCOPS(int type, const char* buf, int len, char* oper) {
     if (type == TYPE_PLUS) {
         sscanf(buf, "\r\n+COPS: %*d,%*d,\"%31[^\"]", oper);
@@ -241,12 +254,18 @@ int cbCOPS(int type, const char* buf, int len, char* oper) {
     return WAIT;
 }
 
-bool setQuectelLteMask(const CellularBandMask& mask) {
-    char gsm[5] = {};
-    return Cellular.command(cbQCFGGsmBand, gsm, 30000, "AT+QCFG=\"band\"\r\n") == RESP_OK && *gsm &&
-            Cellular.command(30000, "AT+CFUN=4\r\n") == RESP_OK &&
-            Cellular.command(30000, "AT+QCFG=\"band\",%s,%s,0,1\r\n", gsm, (const char*)mask.toString()) == RESP_OK &&
-            Cellular.command(30000, "AT+CFUN=1\r\n") == RESP_OK;
+int cbCOPSMode(int type, const char* buf, int len, int* mode) {
+    if (type == TYPE_PLUS) {
+        sscanf(buf, "\r\n+COPS: %d", mode);
+    }
+    return WAIT;
+}
+
+// 0 automatic, 1 manual
+int operatorSelectionMode() {
+    int mode = -1;
+    Cellular.command(cbCOPSMode, &mode, 10000, "AT+COPS?\r\n");
+    return mode;
 }
 
 bool registersWithin(system_tick_t timeout) {
@@ -262,36 +281,33 @@ bool registersWithin(system_tick_t timeout) {
     return false;
 }
 
-// 0 when the modem registers on all of them, there is nothing safe to lock to
-unsigned findTestBand() {
-    if (supportsBand(UNUSED_BAND)) {
-        return UNUSED_BAND;
-    }
+bool restartModem() {
     Cellular.off();
     if (!waitFor(Cellular.isOff, CONNECT_TIMEOUT)) {
-        return 0;
+        return false;
     }
     Cellular.on();
-    if (!waitFor(Cellular.isOn, CONNECT_TIMEOUT)) {
-        return 0;
+    return waitFor(Cellular.isOn, CONNECT_TIMEOUT);
+}
+
+// Locking the LTE band is not enough on EG91. It also uses 2G/3G, and depending on the model and the country
+// there may be no LTE band without a network. Select an operator that doesn't exist (001-01 is a test network)
+// manually instead. The modem stays in the manual mode even though the command fails, but it goes back to
+// the last operator it was registered with unless that is erased from the SIM
+bool lockOperator() {
+    if (!restartModem()) {
+        return false;
     }
-    unsigned result = 0;
-    for (const unsigned band: OTHER_BANDS) {
-        if (!supportsBand(band)) {
-            continue;
-        }
-        if (!setQuectelLteMask(bandMask(band))) {
-            Log.error("Failed to lock the modem to band %u", band);
-            break;
-        }
-        if (!registersWithin(BAND_CHECK_TIME)) {
-            result = band;
-            break;
-        }
-        Log.info("Modem registers on band %u, trying the next one", band);
+    Cellular.command(OPERATOR_SELECTION_TIMEOUT, "AT+COPS=1,2,\"00101\"\r\n");
+    if (operatorSelectionMode() != 1) {
+        return false;
     }
-    setQuectelLteMask(supportedBandMask());
-    return result;
+    return Cellular.command(30000, "AT+CFUN=4\r\n") == RESP_OK &&
+            Cellular.command(10000, "AT+CRSM=214,28542,0,0,11,\"FFFFFFFFFFFFFFFFFFFFFF\"\r\n") == RESP_OK && // EF_LOCI
+            Cellular.command(10000, "AT+CRSM=214,28531,0,0,14,\"FFFFFFFFFFFFFFFFFFFFFFFFFFFF\"\r\n") == RESP_OK && // EF_PSLOCI
+            Cellular.command(10000, "AT+CRSM=214,28643,0,0,18,\"FFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFF\"\r\n") == RESP_OK && // EF_EPSLOCI
+            Cellular.command(30000, "AT+CFUN=1\r\n") == RESP_OK &&
+            !registersWithin(OPERATOR_LOCK_CHECK_TIME);
 }
 
 int modemFunctionality() {
@@ -321,8 +337,11 @@ test(REG_BACKOFF_00_init) {
     Cellular.on();
     assertTrue(waitFor(Cellular.isOn, CONNECT_TIMEOUT));
 
-    const unsigned band = findTestBand();
+    const unsigned band = testBand();
     assertNotEqual(band, (unsigned)0);
+    if (isEg91()) {
+        assertTrue(lockOperator());
+    }
 
     // The runner reads this and flashes it back as an env var asset
     // Env vars are read at boot, so it has to be on the device before the reset below
@@ -358,6 +377,9 @@ test(REG_BACKOFF_01_the_band_lock_is_in_force) {
             (const char*)applied.toString(), (const char*)expected.toString());
     assertFalse(expected.isEmpty());
     assertTrue(applied == expected);
+    if (isEg91()) {
+        assertEqual(operatorSelectionMode(), 1);
+    }
 }
 
 test(REG_BACKOFF_02_failed_windows_walk_the_schedule) {
@@ -464,6 +486,9 @@ test(REG_BACKOFF_97_restore_bands) {
     unlink("/sys/env_app.staged");
     unlink("/sys/env_snapshot");
     unlink("/sys/env_snapshot.staged");
+    if (isEg91() && restartModem()) {
+        Cellular.command(OPERATOR_SELECTION_TIMEOUT, "AT+COPS=0\r\n");
+    }
 
     expectSystemReset();
     System.reset();
@@ -477,6 +502,11 @@ test(REG_BACKOFF_98_the_device_recovers_on_the_shipping_schedule) {
 
     // Also the proof that REG_BACKOFF_97 actually restored the rig
     assertFalse(System.hasEnv("PARTICLE_CELLULAR_PREFERRED_BANDS"));
+    if (isEg91()) {
+        Cellular.on();
+        assertTrue(waitFor(Cellular.isOn, CONNECT_TIMEOUT));
+        assertEqual(operatorSelectionMode(), 0);
+    }
 
     // NULL restores the compiled in schedule, and the ten minute registration timeout with it
     assertEqual(SYSTEM_ERROR_NONE, cellular_registration_backoff_set_schedule(nullptr, nullptr));
