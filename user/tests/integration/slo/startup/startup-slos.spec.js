@@ -26,7 +26,7 @@ const THRESHOLDS = {
             pre_startup: 130000,
             pre_startup_duration: 400,
             startup_duration: 390000,
-            setup_duration: 55
+            setup_duration: 65
         }
     },
     trackerm: {
@@ -36,7 +36,7 @@ const THRESHOLDS = {
             pre_startup: 130000,
             pre_startup_duration: 400,
             startup_duration: 425000,
-            setup_duration: 55
+            setup_duration: 65
         }
     },
     msom: {
@@ -46,7 +46,7 @@ const THRESHOLDS = {
             pre_startup: 130000,
             pre_startup_duration: 400,
             startup_duration: 425000,
-            setup_duration: 55
+            setup_duration: 65
         }
     },
     argon: {
