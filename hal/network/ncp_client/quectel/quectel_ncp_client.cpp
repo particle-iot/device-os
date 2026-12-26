@@ -619,6 +619,13 @@ int QuectelNcpClient::dataChannelFlowControl(bool state) {
     // Just in case
     CHECK_FALSE(muxerDataStream_->enabled(), SYSTEM_ERROR_INVALID_STATE);
 
+    // Some BG95 modem firmware versions, e.g. BG95M5LAR02A03_A0.303.A0.303 and BG95S5LAR08A03_A0.300.A0.300,
+    // reply to the MSC command that resumes the channel, but do not send any data on it until PPP is restarted.
+    // Do not use CMUX flow control on BG95, packets are dropped instead when we run out of pbufs.
+    if (isQuecBG95xDevice()) {
+        return SYSTEM_ERROR_NONE;
+    }
+
     if (state && !inFlowControl_) {
         inFlowControl_ = true;
         CHECK_TRUE(muxer_.suspendChannel(QUECTEL_NCP_PPP_CHANNEL) == 0, SYSTEM_ERROR_INTERNAL);
