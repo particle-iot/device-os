@@ -51,7 +51,7 @@ extern "C" {
 #include "freertos/wrapper.h"
 
 struct pcoex_reveng {
-    uint32_t state;
+    uint32_t state; // Enabled, WiFi state, WiFi state to restore after a scan, BT state (one byte each)
     uint32_t unknown;
     _mutex* mutex;
 };
@@ -62,6 +62,8 @@ RecursiveMutex radioMutex;
 
 volatile bool s_wifiConnectionState = false;
 volatile bool s_tdmaSkip = false;
+
+const uint32_t COEX_WIFI_STATE_MASK = 0x00ffff00;
 
 uint32_t s_coexTable[4] = {0x55555555, 0xaaaaaaaa, 0xf0ffffff, 0xb};
 uint8_t s_tdmaTable[5] = {0x51, 0x00 /* no override */, 0x03 /* unknown */, 0x11 /* no tx pause in bt slot */, 0x11 /* not blocking bt low priority packets */};
@@ -157,9 +159,15 @@ void rtwCoexStop() {
     rtw_coex_bt_enable(*(void**)rltk_wlan_info[0].dev->priv, 0);
     HAL_Delay_Milliseconds(100);
     rtwCoexRunEnable(0);
+    // rtw_coex_wifi_enable() resets the WiFi state to disconnected and it's only set to connected again after
+    // the next 4-way handshake. Without it WiFi does not get any radio time while BLE is scanning
+    const uint32_t wifiState = pcoex[0] ? (pcoex[0]->state & COEX_WIFI_STATE_MASK) : 0;
     rtw_coex_wifi_enable(*(void**)rltk_wlan_info[0].dev->priv, 0);
     rtwCoexRunDisable(0);
     rtw_coex_wifi_enable(*(void**)rltk_wlan_info[0].dev->priv, 1);
+    if (pcoex[0] && wifiState) {
+        pcoex[0]->state = (pcoex[0]->state & ~COEX_WIFI_STATE_MASK) | wifiState;
+    }
     rtwCoexCleanupMutex(0);
 }
 
