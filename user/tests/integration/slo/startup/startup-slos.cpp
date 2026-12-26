@@ -113,6 +113,9 @@ STARTUP({
 void setup() {
     setupTimeFromStartup = micros();
     testAppSetup();
+    // Make sure that the system tick, which may switch to another thread, does not happen before loop() is called
+    while (SysTick->VAL < SysTick->LOAD / 2) {
+    }
     testAppSetupDuration = micros() - setupTimeFromStartup;
     setupTimeFromStartup -= testAppInitDuration;
 }
