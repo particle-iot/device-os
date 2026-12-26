@@ -21,6 +21,7 @@
 #include "unit-test/unit-test.h"
 #include "scope_guard.h"
 #include <algorithm>
+#include <atomic>
 
 #if Wiring_WiFi == 1
 
@@ -267,6 +268,13 @@ const unsigned RADIO_OFF_ON_CYCLES = 3;
 const unsigned BLE_OFF_ON_CYCLES = 10;
 const system_tick_t WIFI_OFF_TIMEOUT = 30000;
 const system_tick_t BLE_OFF_RELEASING_RADIO_MAX_US = 270000;
+const unsigned BLE_OFF_ON_CYCLES_WIFI_CONNECTED = 3;
+const uint16_t BLE_SCAN_INTERVAL = 800; // 500 ms in units of 0.625 ms
+const uint16_t BLE_SCAN_TIMEOUT = 0; // indefinite
+const system_tick_t BLE_SCAN_START_DELAY = 1000;
+const system_tick_t BLE_SCAN_STOP_POLL_INTERVAL = 10;
+const unsigned PINGS_DURING_BLE_SCAN = 20;
+const system_tick_t PING_TIMEOUT = 1000;
 
 } // anonymous
 
@@ -327,6 +335,56 @@ test(WIFI_16_ble_off_releasing_radio_completes_in_time) {
     std::sort(offUs, offUs + BLE_OFF_ON_CYCLES);
     assertLess(offUs[BLE_OFF_ON_CYCLES / 2], BLE_OFF_RELEASING_RADIO_MAX_US);
 #endif // HAL_PLATFORM_RTL872X
+}
+
+test(WIFI_17_wifi_receives_data_during_ble_scan_after_ble_is_turned_off_and_on) {
+    WiFi.on();
+    WiFi.connect();
+    assertTrue(waitFor(WiFi.ready, HAL_PLATFORM_MAX_CLOUD_CONNECT_TIME));
+    IPAddress addr;
+    for (int i = 0; i < MAX_RETRIES_RESOLVE_TESTS && !addr; i++) {
+        addr = WiFi.resolve("dns.google");
+    }
+    assertTrue((bool)addr);
+
+    // WiFi stays connected
+    for (unsigned i = 0; i < BLE_OFF_ON_CYCLES_WIFI_CONNECTED; i++) {
+        assertEqual(BLE.off(), (int)SYSTEM_ERROR_NONE);
+        assertEqual(BLE.on(), (int)SYSTEM_ERROR_NONE);
+    }
+    assertTrue(WiFi.ready());
+
+    BleScanParams origParams = {};
+    origParams.size = sizeof(origParams);
+    origParams.version = BLE_API_VERSION;
+    assertEqual(BLE.getScanParameters(origParams), (int)SYSTEM_ERROR_NONE);
+    auto params = origParams;
+    params.interval = BLE_SCAN_INTERVAL;
+    params.window = BLE_SCAN_INTERVAL; // The radio is never idle between the scan windows
+    params.timeout = BLE_SCAN_TIMEOUT;
+    assertEqual(BLE.setScanParameters(params), (int)SYSTEM_ERROR_NONE);
+
+    std::atomic<bool> scanDone(false);
+    int scanResult = 0;
+    Thread scanThread("ble_scan", [&]() {
+        scanResult = BLE.scan([](const BleScanResult* result, void* context) {}, nullptr);
+        scanDone = true;
+    });
+    delay(BLE_SCAN_START_DELAY);
+    const bool scanning = BLE.scanning();
+    const int replies = WiFi.ping(addr, PINGS_DURING_BLE_SCAN, PING_TIMEOUT);
+    const bool stillScanning = !scanDone;
+    while (!scanDone) {
+        BLE.stopScanning();
+        delay(BLE_SCAN_STOP_POLL_INTERVAL);
+    }
+    scanThread.join();
+    BLE.setScanParameters(origParams);
+
+    assertTrue(scanning);
+    assertTrue(stillScanning);
+    assertMoreOrEqual(scanResult, 0);
+    assertMoreOrEqual(replies, (int)PINGS_DURING_BLE_SCAN / 2);
 }
 #endif // HAL_PLATFORM_BLE
 
