@@ -107,6 +107,10 @@ const auto QUECTEL_NCP_RUNTIME_SERIAL_BAUDRATE_EG800Q = 921600;
 const auto QUECTEL_NCP_RUNTIME_SERIAL_BAUDRATE_EG916Q_GL = 921600;
 
 const auto QUECTEL_NCP_MAX_MUXER_FRAME_SIZE = 1509;
+#if HAL_PLATFORM_RTL872X
+const system_tick_t DATA_RX_GAP_LOG_THRESHOLD = 10000;
+#endif // HAL_PLATFORM_RTL872X
+
 const auto QUECTEL_NCP_KEEPALIVE_PERIOD = 5000; // milliseconds
 const auto QUECTEL_NCP_KEEPALIVE_MAX_MISSED = 5;
 
@@ -598,6 +602,15 @@ int QuectelNcpClient::dataChannelWrite(int id, const uint8_t* data, size_t size)
     CHECK_FALSE(muxerDataStream_->enabled(), SYSTEM_ERROR_INVALID_STATE);
 
     int err = muxer_.writeChannel(QUECTEL_NCP_PPP_CHANNEL, data, size);
+#if HAL_PLATFORM_RTL872X
+    if (!err) {
+        lastDataTxTime_ = HAL_Timer_Get_Milli_Seconds();
+    }
+    if (remoteFlowControl_ != (err == gsm0710::GSM0710_ERROR_FLOW_CONTROL)) {
+        remoteFlowControl_ = !remoteFlowControl_;
+        LOG(INFO, "Data channel %s by the modem", remoteFlowControl_ ? "paused" : "resumed");
+    }
+#endif // HAL_PLATFORM_RTL872X
     if (err == gsm0710::GSM0710_ERROR_FLOW_CONTROL) {
         LOG_DEBUG(WARN, "Remote side flow control");
         // Not an error
@@ -2544,6 +2557,14 @@ int QuectelNcpClient::enterDataMode() {
 
     int r = muxer_.setChannelDataHandler(QUECTEL_NCP_PPP_CHANNEL, [](const uint8_t* data, size_t size, void* ctx) -> int {
         auto self = (QuectelNcpClient*)ctx;
+#if HAL_PLATFORM_RTL872X
+        const auto now = HAL_Timer_Get_Milli_Seconds();
+        if (now - self->lastDataRxTime_ >= DATA_RX_GAP_LOG_THRESHOLD) {
+            LOG(INFO, "No data received for %u ms, last data sent %u ms ago", (unsigned)(now - self->lastDataRxTime_),
+                    (unsigned)(now - self->lastDataTxTime_));
+        }
+        self->lastDataRxTime_ = now;
+#endif // HAL_PLATFORM_RTL872X
         const auto handler = self->conf_.dataHandler();
         if (handler) {
             handler(0, data, size, self->conf_.dataHandlerData());
@@ -2871,6 +2892,12 @@ int QuectelNcpClient::muxChannelStateCb(uint8_t channel, decltype(muxer_)::Chann
         switch (channel) {
             case 0: {
                 // Muxer stopped
+#if HAL_PLATFORM_RTL872X
+                const auto now = HAL_Timer_Get_Milli_Seconds();
+                LOG(INFO, "Muxer stopped, last data received %u ms ago, sent %u ms ago, serial rx: %d, tx free: %d, paused by the modem: %d",
+                        (unsigned)(now - self->lastDataRxTime_), (unsigned)(now - self->lastDataTxTime_),
+                        self->serial_->availForRead(), self->serial_->availForWrite(), (int)self->remoteFlowControl_);
+#endif // HAL_PLATFORM_RTL872X
                 self->disableImpl();
                 break;
             }

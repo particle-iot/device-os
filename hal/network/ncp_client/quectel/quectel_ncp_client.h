@@ -142,6 +142,11 @@ private:
     CellularRegistrationBackoff backoff_;
     unsigned restoredStage_ = 0;
     volatile bool inFlowControl_ = false;
+#if HAL_PLATFORM_RTL872X
+    volatile system_tick_t lastDataRxTime_ = 0;
+    volatile system_tick_t lastDataTxTime_ = 0;
+    volatile bool remoteFlowControl_ = false;
+#endif // HAL_PLATFORM_RTL872X
     bool checkImsi_ = false;
     unsigned int fwVersion_ = 0;
     system::SystemTimer apduChannelTimer_;

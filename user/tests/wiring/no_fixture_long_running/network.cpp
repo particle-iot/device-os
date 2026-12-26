@@ -184,6 +184,7 @@ test(NETWORK_01_LargePacketsDontCauseIssues_ResolveMtu) {
         rand.gen((char*)sendBuffer.get(), payloadSize);
         auto res = udpEchoTest(udp.get(), udpEchoIp, UDP_ECHO_PORT, sendBuffer.get(), payloadSize, UDP_ECHO_RETRIES, UDP_ECHO_REPLY_WAIT_TIME);
         size_t newMtu = bisect(mtu, minMtu, maxMtu, res);
+        Log.info("MTU %u: %s", (unsigned)mtu, res ? "OK" : "FAIL");
         Serial.printlnf("Test MTU: %u (%s), newMtu: %u, abs: %u, res: %u", mtu, res ? "OK" : "FAIL", newMtu, std::abs( (int)newMtu - (int)mtu ), res );
         // If we run out of target MTU and failing, bail
         if (!res) {
@@ -243,6 +244,7 @@ test(NETWORK_01_LargePacketsDontCauseIssues_ResolveMtu) {
                 }
             }
         }
+        Log.info("%d: sent %d, received %d", i, sent, recvd);
     }
 
     Serial.printlnf("Recvd %d replies", replies);
