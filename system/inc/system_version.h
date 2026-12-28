@@ -238,7 +238,8 @@ extern "C" {
 #define SYSTEM_VERSION_v661RC1         SYSTEM_VERSION_RC(6, 6, 1, 1)
 #define SYSTEM_VERSION_v661         SYSTEM_VERSION_DEFAULT(6, 6, 1)
 #define SYSTEM_VERSION_v6698         SYSTEM_VERSION_DEFAULT(6, 6, 98)
-#define SYSTEM_VERSION SYSTEM_VERSION_v6698
+#define SYSTEM_VERSION_v6699         SYSTEM_VERSION_DEFAULT(6, 6, 99)
+#define SYSTEM_VERSION SYSTEM_VERSION_v6699
 
 /**
  * Previously we would set the least significant byte to 0 for the final release, but to make
@@ -441,6 +442,7 @@ extern "C" {
 #define SYSTEM_VERSION_661RC1
 #define SYSTEM_VERSION_661
 #define SYSTEM_VERSION_6698
+#define SYSTEM_VERSION_6699
 
 typedef struct __attribute__((packed)) SystemVersionInfo
 {

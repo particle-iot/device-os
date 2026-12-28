@@ -1,3 +1,7 @@
+## 6.6.99
+
+- Forward OTA Update, with bootloader bump
+
 ## 6.6.98
 
 - Forward OTA Update
